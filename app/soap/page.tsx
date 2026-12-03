@@ -8,18 +8,24 @@ import {
 } from "@/components/storefront";
 import { ComingSoonPage } from "@/components/coming-soon";
 import { shouldShowComingSoon } from "@/lib/storefront-mode";
+import { getCategoryVisibility } from "@/lib/category-visibility";
 
 export const dynamic = "force-dynamic";
 
 export default async function SoapPage() {
   if (await shouldShowComingSoon()) return <ComingSoonPage />;
 
-  const items = await getDb()
-    .select()
-    .from(products)
-    .where(eq(products.status, "published"))
-    .orderBy(desc(products.createdAt));
-  const soapItems = items.filter((item) => item.category === "Bath & Home");
+  const [items, categoryVisibility] = await Promise.all([
+    getDb()
+      .select()
+      .from(products)
+      .where(eq(products.status, "published"))
+      .orderBy(desc(products.createdAt)),
+    getCategoryVisibility(),
+  ]);
+  const soapItems = categoryVisibility["bath-home"]
+    ? items.filter((item) => item.category === "Bath & Home")
+    : [];
 
   return (
     <main>

@@ -11,6 +11,7 @@ import {
 } from "@/components/storefront";
 import { ComingSoonPage } from "@/components/coming-soon";
 import { shouldShowComingSoon } from "@/lib/storefront-mode";
+import { getCategoryVisibility, isCategoryVisible } from "@/lib/category-visibility";
 
 export const dynamic = "force-dynamic";
 
@@ -25,29 +26,48 @@ export default async function CategoryPage({
   const category = storeCategories.find((item) => item.slug === slug);
   if (!category) notFound();
 
-  const publishedItems = await getDb()
-    .select()
-    .from(products)
-    .where(eq(products.status, "published"))
-    .orderBy(desc(products.createdAt));
-  const items = publishedItems.filter((item) => item.category === category.name);
+  const categoryVisibility = await getCategoryVisibility();
+  const visible = isCategoryVisible(category.name, categoryVisibility);
+  const items = visible
+    ? (await getDb()
+      .select()
+      .from(products)
+      .where(eq(products.status, "published"))
+      .orderBy(desc(products.createdAt)))
+      .filter((item) => item.category === category.name)
+    : [];
 
   return (
     <main>
       <StorefrontHeader />
       <section className="section wrap">
         <div className="section-heading">
-          <div>
-            <p className="eyebrow dark">Explore the market</p>
-            <h1>{category.name}</h1>
-          </div>
-          <p>{category.description}</p>
+          {visible ? (
+            <>
+              <div>
+                <p className="eyebrow dark">Explore the market</p>
+                <h1>{category.name}</h1>
+              </div>
+              <p>{category.description}</p>
+            </>
+          ) : (
+            <div className="empty-market">
+              <p className="eyebrow dark">A little seasonal pause</p>
+              <h1>{category.name} is resting for the season.</h1>
+              <p>This category is taking a cozy break. Please come back and see what’s growing next.</p>
+              <a className="button sage" href="/shop">Browse the market</a>
+            </div>
+          )}
         </div>
-        <CategoryLinks />
-        <ProductGrid
-          items={items}
-          emptyMessage={`Published ${category.name.toLowerCase()} items will appear here.`}
-        />
+        {visible && (
+          <>
+            <CategoryLinks visibility={categoryVisibility} />
+            <ProductGrid
+              items={items}
+              emptyMessage={`Published ${category.name.toLowerCase()} items will appear here.`}
+            />
+          </>
+        )}
       </section>
       <StorefrontFooter />
     </main>

@@ -56,6 +56,11 @@ type OrderLine = {
 
 type StorefrontMode = "coming_soon" | "open";
 
+type Category = {
+  slug: string;
+  name: string;
+};
+
 type ShippingAddress = {
   line1: string | null;
   line2: string | null;
@@ -147,6 +152,8 @@ export default function OwnerDashboard({
   initialMessages,
   initialStorefrontMode,
   initialFarmstandAnnouncement,
+  initialCategories,
+  initialCategoryVisibility,
   displayName,
   authMethod,
 }: {
@@ -155,6 +162,8 @@ export default function OwnerDashboard({
   initialMessages: CustomerMessage[];
   initialStorefrontMode: StorefrontMode;
   initialFarmstandAnnouncement: FarmstandAnnouncement;
+  initialCategories: Category[];
+  initialCategoryVisibility: Record<string, boolean>;
   displayName: string;
   authMethod: "access" | "password";
 }) {
@@ -170,6 +179,9 @@ export default function OwnerDashboard({
   const [farmstandAnnouncement, setFarmstandAnnouncement] = useState(initialFarmstandAnnouncement);
   const [farmstandAnnouncementBusy, setFarmstandAnnouncementBusy] = useState(false);
   const [farmstandAnnouncementMessage, setFarmstandAnnouncementMessage] = useState("");
+  const [categoryVisibility, setCategoryVisibility] = useState(initialCategoryVisibility);
+  const [categoryVisibilityBusy, setCategoryVisibilityBusy] = useState(false);
+  const [categoryVisibilityMessage, setCategoryVisibilityMessage] = useState("");
   const [previewSessionMessage, setPreviewSessionMessage] = useState("");
 
   useEffect(() => {
@@ -243,6 +255,33 @@ export default function OwnerDashboard({
       setFarmstandAnnouncementMessage("We could not reach the server. Please try again.");
     } finally {
       setFarmstandAnnouncementBusy(false);
+    }
+  }
+
+  async function changeCategoryVisibility(category: Category, visible: boolean) {
+    setCategoryVisibilityBusy(true);
+    setCategoryVisibilityMessage("");
+    try {
+      const response = await fetch("/api/owner/category-visibility", {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ categorySlug: category.slug, visible }),
+      });
+      const data = await response.json() as {
+        error?: string;
+        categorySlug?: string;
+        visible?: boolean;
+      };
+      if (!response.ok || data.categorySlug !== category.slug || data.visible !== visible) {
+        setCategoryVisibilityMessage(data.error ?? "We could not update this category.");
+        return;
+      }
+      setCategoryVisibility((current) => ({ ...current, [category.slug]: visible }));
+      setCategoryVisibilityMessage(`${category.name} is now ${visible ? "visible" : "hidden"}.`);
+    } catch {
+      setCategoryVisibilityMessage("We could not reach the server. Please try again.");
+    } finally {
+      setCategoryVisibilityBusy(false);
     }
   }
 
@@ -359,6 +398,38 @@ export default function OwnerDashboard({
             : "Public visitors see the welcome page. Your owner session can still browse the full storefront."}
         </p>
         {storefrontModeMessage && <p className="form-message" role="status">{storefrontModeMessage}</p>}
+      </section>
+      <section className="owner-card category-visibility-card">
+        <div>
+          <h2>Category Visibility</h2>
+          <p className="helper">Hide seasonal categories from shoppers without changing their products.</p>
+        </div>
+        <div className="category-visibility-list">
+          {initialCategories.map((category) => {
+            const visible = categoryVisibility[category.slug] !== false;
+            return (
+              <div className="category-visibility-row" key={category.slug}>
+                <strong>{category.name}</strong>
+                <label className="storefront-mode-toggle">
+                  <input
+                    type="checkbox"
+                    role="switch"
+                    aria-label={`${visible ? "Hide" : "Show"} ${category.name} category`}
+                    checked={visible}
+                    disabled={categoryVisibilityBusy}
+                    onChange={(event) => {
+                      void changeCategoryVisibility(category, event.currentTarget.checked);
+                    }}
+                  />
+                  <span>{categoryVisibilityBusy ? "Saving…" : visible ? "Visible" : "Hidden"}</span>
+                </label>
+              </div>
+            );
+          })}
+        </div>
+        {categoryVisibilityMessage && (
+          <p className="form-message" role="status">{categoryVisibilityMessage}</p>
+        )}
       </section>
       <section className="owner-card farmstand-announcement-owner">
         <div>

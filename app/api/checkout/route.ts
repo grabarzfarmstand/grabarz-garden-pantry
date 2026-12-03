@@ -4,6 +4,7 @@ import { checkoutOrders, products } from "@/db/schema";
 import { getDb } from "@/db";
 import { getCheckoutFulfillmentOptions } from "@/lib/fulfillment";
 import { getStripeConfig } from "@/lib/stripe-config";
+import { getCategoryVisibility, isCategoryVisible } from "@/lib/category-visibility";
 
 export const dynamic = "force-dynamic";
 
@@ -86,6 +87,7 @@ export async function POST(request: Request) {
     if (productById.size !== ids.length) {
       return Response.json({ error: "One or more items are no longer available." }, { status: 409 });
     }
+    const categoryVisibility = await getCategoryVisibility();
 
     const lineItems: {
       id: string;
@@ -100,6 +102,9 @@ export async function POST(request: Request) {
       const product = productById.get(id);
       if (!product || product.quantity < quantity) {
         return Response.json({ error: "One or more items no longer have enough stock." }, { status: 409 });
+      }
+      if (!isCategoryVisible(product.category, categoryVisibility)) {
+        return Response.json({ error: "One or more items are no longer available." }, { status: 409 });
       }
       if (
         !Number.isSafeInteger(product.priceCents) ||

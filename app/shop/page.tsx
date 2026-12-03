@@ -10,6 +10,7 @@ import {
 } from "@/components/storefront";
 import { ComingSoonPage } from "@/components/coming-soon";
 import { getFarmstandAnnouncement } from "@/lib/farmstand-announcement";
+import { getCategoryVisibility, isCategoryVisible } from "@/lib/category-visibility";
 import { shouldShowComingSoon } from "@/lib/storefront-mode";
 
 export const dynamic = "force-dynamic";
@@ -17,14 +18,18 @@ export const dynamic = "force-dynamic";
 export default async function ShopPage() {
   if (await shouldShowComingSoon()) return <ComingSoonPage />;
 
-  const [items, farmstandAnnouncement] = await Promise.all([
+  const [publishedItems, farmstandAnnouncement, categoryVisibility] = await Promise.all([
     getDb()
       .select()
       .from(products)
       .where(eq(products.status, "published"))
       .orderBy(desc(products.createdAt)),
     getFarmstandAnnouncement(),
+    getCategoryVisibility(),
   ]);
+  const items = publishedItems.filter((item) =>
+    isCategoryVisible(item.category, categoryVisibility),
+  );
 
   return (
     <main>
@@ -37,7 +42,7 @@ export default async function ShopPage() {
           </div>
           <p>Browse currently published pantry, garden, home and neighbor-made goods.</p>
         </div>
-        <CategoryLinks />
+        <CategoryLinks visibility={categoryVisibility} />
         <FarmstandAnnouncementBanner announcement={farmstandAnnouncement} />
         <ProductGrid
           items={items}

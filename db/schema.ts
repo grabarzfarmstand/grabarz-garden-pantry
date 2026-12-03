@@ -5,6 +5,11 @@ export const settings = sqliteTable("settings", {
   value: text("value").notNull(),
 });
 
+export const categoryVisibility = sqliteTable("category_visibility", {
+  categorySlug: text("category_slug").primaryKey(),
+  visible: integer("visible").notNull().default(1),
+});
+
 export const products = sqliteTable("products", {
   id: text("id").primaryKey(),
   name: text("name").notNull(),

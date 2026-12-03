@@ -1,6 +1,7 @@
 import { AddToCartButton, CartButton } from "@/components/cart";
 import { getProductFulfillmentDisplay } from "@/lib/fulfillment";
 import type { FarmstandAnnouncement } from "@/lib/farmstand-announcement-contract";
+import type { CategoryVisibility } from "@/lib/category-visibility";
 
 /* eslint-disable @next/next/no-html-link-for-pages */
 
@@ -96,10 +97,14 @@ export function StorefrontFooter() {
   );
 }
 
-export function CategoryCards() {
+export function CategoryCards({
+  visibility,
+}: {
+  visibility: CategoryVisibility;
+}) {
   return (
     <div className="category-grid">
-      {storeCategories.map((category) => (
+      {storeCategories.filter((category) => visibility[category.slug] !== false).map((category) => (
         <a className="category" href={`/category/${category.slug}`} key={category.slug}>
           <img src={category.image} alt="" />
           <div>
@@ -112,10 +117,14 @@ export function CategoryCards() {
   );
 }
 
-export function CategoryLinks() {
+export function CategoryLinks({
+  visibility,
+}: {
+  visibility: CategoryVisibility;
+}) {
   return (
     <nav className="category-links" aria-label="Shop by category">
-      {storeCategories.map((category) => (
+      {storeCategories.filter((category) => visibility[category.slug] !== false).map((category) => (
         <a href={`/category/${category.slug}`} key={category.slug}>
           {category.name}
         </a>
