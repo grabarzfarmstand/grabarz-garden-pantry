@@ -5,6 +5,7 @@ import { products } from "@/db/schema";
 import {
   CategoryLinks,
   CategoryCoverHeader,
+  CategorySubcategoryLinks,
   ProductGrid,
   StorefrontFooter,
   StorefrontHeader,
@@ -66,6 +67,7 @@ export default async function CategoryPage({
         {visible && (
           <>
             <CategoryLinks visibility={categoryVisibility} />
+            <CategorySubcategoryLinks category={category} />
             <ProductGrid
               items={items}
               emptyMessage={`Published ${category.name.toLowerCase()} items will appear here.`}

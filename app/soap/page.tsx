@@ -53,6 +53,7 @@ export default async function SoapPage({
           selected={params?.subcategory}
           basePath="/soap"
           categories={SUBCATEGORIES_BY_CATEGORY["Bath & Home"]}
+          categorySlug="bath-home"
         />
         <ProductGrid
           items={soapItems}

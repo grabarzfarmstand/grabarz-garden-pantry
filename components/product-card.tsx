@@ -255,6 +255,18 @@ export function ProductCard({
           );
         })}
         <div className="product-meta">
+          <span>
+            {item.quantity > 0
+              ? selectedStock !== undefined
+                ? selectedStock === 0
+                  ? "Sold Out"
+                  : `${selectedStock} available for this choice`
+                : `${item.quantity} available`
+              : "Sold out"}
+          </span>
+        </div>
+        <div className="fulfillment">{item.fulfillment}</div>
+        <div className="product-cart-price">
           <strong aria-live="polite">
             {showFromPrice ? "From " : ""}
             {new Intl.NumberFormat("en-US", {
@@ -262,15 +274,7 @@ export function ProductCard({
               currency: "USD",
             }).format(displayedPrice / 100)}
           </strong>
-          <span>
-            {item.quantity > 0
-              ? selectedStock !== undefined
-                ? `${selectedStock} available for this choice`
-                : `${item.quantity} available`
-              : "Sold out"}
-          </span>
         </div>
-        <div className="fulfillment">{item.fulfillment}</div>
         <AddToCartButton
           product={{
             id: item.id,

@@ -4,6 +4,7 @@ import { getProductFulfillmentDisplay } from "@/lib/fulfillment";
 import type { FarmstandAnnouncement } from "@/lib/farmstand-announcement-contract";
 import type { CategoryVisibility } from "@/lib/category-visibility";
 import { parseProductChoiceGroups } from "@/lib/product-choices";
+import { slugifySubcategory, SUBCATEGORIES_BY_CATEGORY } from "@/lib/subcategories";
 
 /* eslint-disable @next/next/no-html-link-for-pages */
 
@@ -126,20 +127,45 @@ export function CategoryCards({
   return (
     <div className="category-grid">
       {storeCategories.filter((category) => visibility[category.slug] !== false).map((category) => (
-        <a className="category" href={`/category/${category.slug}`} key={category.slug}>
-          <img
-            src={coverImages[category.slug]
-              ? `/api/images?key=${encodeURIComponent(coverImages[category.slug])}`
-              : category.image}
-            alt=""
-          />
-          <div>
-            <h3>{category.name}</h3>
-            <p>{category.description}</p>
-          </div>
-        </a>
+        <article className="category" key={category.slug}>
+          <a className="category-main-link" href={`/category/${category.slug}`}>
+            <img
+              src={coverImages[category.slug]
+                ? `/api/images?key=${encodeURIComponent(coverImages[category.slug])}`
+                : category.image}
+              alt=""
+            />
+            <div className="category-info">
+              <h3>{category.name}</h3>
+              <p>{category.description}</p>
+            </div>
+          </a>
+          <CategorySubcategoryLinks category={category} />
+        </article>
       ))}
     </div>
+  );
+}
+
+export function CategorySubcategoryLinks({
+  category,
+}: {
+  category: (typeof storeCategories)[number];
+}) {
+  const subcategories = SUBCATEGORIES_BY_CATEGORY[category.name] ?? [];
+  if (subcategories.length === 0) return null;
+
+  return (
+    <nav className="category-subcategory-links" aria-label={`${category.name} subcategories`}>
+      {subcategories.map((subcategory) => (
+        <a
+          href={`/category/${category.slug}/${slugifySubcategory(subcategory)}`}
+          key={subcategory}
+        >
+          {subcategory}
+        </a>
+      ))}
+    </nav>
   );
 }
 
@@ -188,23 +214,32 @@ export function SubcategoryFilterPills({
   selected,
   basePath,
   categories,
+  categorySlug,
 }: {
   items: Pick<StoreProduct, "category" | "subcategory">[];
   selected?: string;
   basePath: string;
   categories: string[];
+  categorySlug?: string;
 }) {
   const custom = items
     .filter((item) => item.subcategory && !categories.includes(item.subcategory))
     .map((item) => item.subcategory);
   const subcategories = [...new Set([...categories, ...custom])];
+  const dedicatedSubcategories = categorySlug
+    ? SUBCATEGORIES_BY_CATEGORY[
+      storeCategories.find((category) => category.slug === categorySlug)?.name ?? ""
+    ] ?? []
+    : [];
   return (
     <nav className="subcategory-filters" aria-label="Filter by subcategory">
       <a className={!selected ? "active" : ""} href={basePath} aria-current={!selected ? "page" : undefined}>All</a>
       {subcategories.map((subcategory) => (
         <a
           className={selected === subcategory ? "active" : ""}
-          href={`${basePath}?subcategory=${encodeURIComponent(subcategory)}`}
+          href={categorySlug && dedicatedSubcategories.includes(subcategory)
+            ? `/category/${categorySlug}/${slugifySubcategory(subcategory)}`
+            : `${basePath}?subcategory=${encodeURIComponent(subcategory)}`}
           aria-current={selected === subcategory ? "page" : undefined}
           key={subcategory}
         >
