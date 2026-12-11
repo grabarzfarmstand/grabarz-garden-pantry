@@ -30,6 +30,19 @@ export function ProductCard({
   const [selectedOptions, setSelectedOptions] = useState<Record<string, string>>({});
   const [previewImageKey, setPreviewImageKey] = useState(item.imageKey);
   const hasAllChoices = choices.every((group) => selectedOptions[group.name]);
+  const pricedGroup = choices.find((group) =>
+    group.options.some((option) => option.priceCents !== undefined),
+  );
+  const selectedPricedOption = pricedGroup?.options.find(
+    (option) => option.name === selectedOptions[pricedGroup.name],
+  );
+  const lowestChoicePrice = pricedGroup
+    ? Math.min(...pricedGroup.options.map((option) => option.priceCents ?? item.priceCents))
+    : undefined;
+  const displayedPrice = selectedPricedOption
+    ? selectedPricedOption.priceCents ?? item.priceCents
+    : lowestChoicePrice ?? item.priceCents;
+  const showFromPrice = Boolean(pricedGroup && !selectedPricedOption);
 
   function updatePreview(options: Record<string, string>) {
     const selectedThumbnail = choices.flatMap((group) =>
@@ -112,11 +125,12 @@ export function ProductCard({
           );
         })}
         <div className="product-meta">
-          <strong>
+          <strong aria-live="polite">
+            {showFromPrice ? "From " : ""}
             {new Intl.NumberFormat("en-US", {
               style: "currency",
               currency: "USD",
-            }).format(item.priceCents / 100)}
+            }).format(displayedPrice / 100)}
           </strong>
           <span>{item.quantity > 0 ? `${item.quantity} available` : "Sold out"}</span>
         </div>
@@ -125,7 +139,7 @@ export function ProductCard({
           product={{
             id: item.id,
             name: item.name,
-            priceCents: item.priceCents,
+            priceCents: displayedPrice,
             stock: item.quantity,
             selectedOptions,
           }}

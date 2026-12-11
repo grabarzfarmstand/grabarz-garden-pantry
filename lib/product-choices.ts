@@ -1,6 +1,7 @@
 export type ProductChoiceOption = {
   name: string;
   imageKey?: string;
+  priceCents?: number;
 };
 
 export type ProductChoiceGroup = {
@@ -19,6 +20,7 @@ export function parseProductChoiceGroups(json: string): ProductChoiceGroup[] | n
 
   const groups: ProductChoiceGroup[] = [];
   const groupNames = new Set<string>();
+  let pricedGroupFound = false;
   for (const rawGroup of parsed) {
     if (
       !rawGroup ||
@@ -60,11 +62,31 @@ export function parseProductChoiceGroups(json: string): ProductChoiceGroup[] | n
         }
         imageKey = rawOption.imageKey || undefined;
       }
-      options.push({ name: optionName, ...(imageKey ? { imageKey } : {}) });
+      let priceCents: number | undefined;
+      if ("priceCents" in rawOption && rawOption.priceCents !== undefined) {
+        if (
+          typeof rawOption.priceCents !== "number" ||
+          !Number.isSafeInteger(rawOption.priceCents) ||
+          rawOption.priceCents < 1 ||
+          rawOption.priceCents > 99_999_999
+        ) {
+          return null;
+        }
+        priceCents = rawOption.priceCents;
+      }
+      options.push({
+        name: optionName,
+        ...(imageKey ? { imageKey } : {}),
+        ...(priceCents === undefined ? {} : { priceCents }),
+      });
     }
 
     if (options.length === 0) continue;
     if (!name || name.length > 80) return null;
+    if (options.some((option) => option.priceCents !== undefined)) {
+      if (pricedGroupFound) return null;
+      pricedGroupFound = true;
+    }
     groupNames.add(normalizedGroupName);
     groups.push({ name, options });
   }

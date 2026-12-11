@@ -15,7 +15,7 @@ The storefront supports Cloudflare Access sign-in and a password-based Owner ses
 - Custom category cover image keys are stored in D1 `settings` and the images in R2; the Owner dashboard replaces old covers after saving the new image.
 - Product and storefront-mode APIs verify owner authorization.
 - Cross-origin product mutations are rejected. Photo MIME types are restricted to JPG, PNG, WebP.
-- Products support subcategories and grouped customer choices, with optional choice thumbnails stored in R2.
+- Products support subcategories and grouped customer choices, with optional choice thumbnails stored in R2 and optional per-choice unit prices stored alongside choices. Leave a choice price blank to use the product price; use pricing in only one choice group per product.
 
 ## Setup and operations
 

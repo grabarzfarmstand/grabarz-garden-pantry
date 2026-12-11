@@ -178,12 +178,28 @@ export async function POST(request: Request) {
       if (selectedOptionsText.length > 450) {
         return Response.json({ error: "Selected product choices are too long." }, { status: 400 });
       }
-      amountCents += product.priceCents * quantity;
+      const selectedPriceGroup = choiceGroups.find((group) =>
+        group.options.some((option) => option.priceCents !== undefined),
+      );
+      const selectedPriceOption = selectedPriceGroup
+        ? selectedPriceGroup.options.find(
+          (option) => option.name === selectedOptions[selectedPriceGroup.name],
+        )
+        : undefined;
+      const selectedPriceCents = selectedPriceOption?.priceCents ?? product.priceCents;
+      if (
+        !Number.isSafeInteger(selectedPriceCents) ||
+        selectedPriceCents < 1 ||
+        selectedPriceCents > 99_999_999
+      ) {
+        return Response.json({ error: "A selected option has an invalid price and cannot be purchased." }, { status: 409 });
+      }
+      amountCents += selectedPriceCents * quantity;
       lineItems.push({
         id,
         quantity,
         name: product.name,
-        priceCents: product.priceCents,
+        priceCents: selectedPriceCents,
         category: product.category,
         fulfillment: product.fulfillment,
         selectedOptions: selectedOptionsText,

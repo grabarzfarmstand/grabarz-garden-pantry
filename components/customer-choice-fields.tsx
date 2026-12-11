@@ -7,14 +7,14 @@ import {
   type ProductChoiceOption,
 } from "@/lib/product-choices";
 
-type ChoiceOptionField = ProductChoiceOption & { fieldId: string };
+type ChoiceOptionField = ProductChoiceOption & { fieldId: string; priceInput: string };
 type ChoiceGroupField = Omit<ProductChoiceGroup, "options"> & {
   fieldId: string;
   options: ChoiceOptionField[];
 };
 
 function createChoiceOption(): ChoiceOptionField {
-  return { fieldId: crypto.randomUUID(), name: "" };
+  return { fieldId: crypto.randomUUID(), name: "", priceInput: "" };
 }
 
 function initialGroups(json?: string): ChoiceGroupField[] {
@@ -22,16 +22,23 @@ function initialGroups(json?: string): ChoiceGroupField[] {
   return (parseProductChoiceGroups(json) ?? []).map((group) => ({
     ...group,
     fieldId: crypto.randomUUID(),
-    options: group.options.map((option) => ({ ...option, fieldId: crypto.randomUUID() })),
+    options: group.options.map((option) => ({
+      ...option,
+      fieldId: crypto.randomUUID(),
+      priceInput: option.priceCents === undefined ? "" : (option.priceCents / 100).toFixed(2),
+    })),
   }));
 }
 
 function serializeGroups(groups: ChoiceGroupField[]) {
   return groups.map((group) => ({
     name: group.name,
-    options: group.options.map(({ name, imageKey }) => ({
+    options: group.options.map(({ name, imageKey, priceInput }) => ({
       name,
       ...(imageKey ? { imageKey } : {}),
+      ...(priceInput.trim()
+        ? { priceCents: Math.round(Number(priceInput) * 100) }
+        : {}),
     })),
   }));
 }
@@ -94,6 +101,22 @@ export function CustomerChoiceFields({ initialJson }: { initialJson?: string }) 
                 />
               </label>
               <label>
+                Price ($, optional)
+                <input
+                  type="number"
+                  min="0.01"
+                  max="999999.99"
+                  step="0.01"
+                  inputMode="decimal"
+                  value={option.priceInput}
+                  placeholder="Use product price"
+                  onChange={(event) => {
+                    const priceInput = event.currentTarget.value;
+                    updateOption(groupIndex, optionIndex, (current) => ({ ...current, priceInput }));
+                  }}
+                />
+              </label>
+              <label>
                 Thumbnail (optional)
                 <input
                   type="file"
@@ -127,7 +150,7 @@ export function CustomerChoiceFields({ initialJson }: { initialJson?: string }) 
         ...current,
         { name: "", fieldId: crypto.randomUUID(), options: [createChoiceOption()] },
       ])}>Add choice group</button>
-      <small>Add a group such as “Design” or “Scent”; thumbnails are optional per choice.</small>
+      <small>Add a group such as “Size,” “Design” or “Scent.” Blank prices use the product price; only one group per product can set prices.</small>
     </fieldset>
   );
 }

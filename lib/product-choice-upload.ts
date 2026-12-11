@@ -85,6 +85,19 @@ export async function readProductChoicesFromForm(
         imageKey = rawOption.imageKey || undefined;
       }
 
+      let priceCents: number | undefined;
+      if ("priceCents" in rawOption && rawOption.priceCents !== undefined) {
+        if (
+          typeof rawOption.priceCents !== "number" ||
+          !Number.isSafeInteger(rawOption.priceCents) ||
+          rawOption.priceCents < 1 ||
+          rawOption.priceCents > 99_999_999
+        ) {
+          invalid("Choice prices must be between $0.01 and $999,999.99.");
+        }
+        priceCents = rawOption.priceCents;
+      }
+
       if (photo instanceof File && photo.size > 0) {
         if (!CHOICE_IMAGE_TYPES[photo.type]) {
           invalid("Choice thumbnails must be JPG, PNG or WebP images.");
@@ -96,7 +109,11 @@ export async function readProductChoicesFromForm(
         await upload(key, photo);
         imageKey = key;
       }
-      options.push({ name: optionName, ...(imageKey ? { imageKey } : {}) });
+      options.push({
+        name: optionName,
+        ...(imageKey ? { imageKey } : {}),
+        ...(priceCents === undefined ? {} : { priceCents }),
+      });
     }
 
     if (options.length === 0) continue;
@@ -104,6 +121,10 @@ export async function readProductChoicesFromForm(
       invalid("Each customer choice group needs a name of 80 characters or fewer.");
     }
     groups.push({ name, options });
+  }
+
+  if (groups.filter((group) => group.options.some((option) => option.priceCents !== undefined)).length > 1) {
+    invalid("Only one choice group per product can set prices. Leave prices blank in the other groups.");
   }
 
   const normalizedJson = JSON.stringify(groups);
