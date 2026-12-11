@@ -4,6 +4,7 @@ import { getDb } from "@/db";
 import { products } from "@/db/schema";
 import {
   CategoryLinks,
+  CategoryCoverHeader,
   ProductGrid,
   StorefrontFooter,
   StorefrontHeader,
@@ -12,6 +13,7 @@ import {
 import { ComingSoonPage } from "@/components/coming-soon";
 import { shouldShowComingSoon } from "@/lib/storefront-mode";
 import { getCategoryVisibility, isCategoryVisible } from "@/lib/category-visibility";
+import { getCategoryCovers } from "@/lib/category-covers";
 
 export const dynamic = "force-dynamic";
 
@@ -26,7 +28,10 @@ export default async function CategoryPage({
   const category = storeCategories.find((item) => item.slug === slug);
   if (!category) notFound();
 
-  const categoryVisibility = await getCategoryVisibility();
+  const [categoryVisibility, categoryCovers] = await Promise.all([
+    getCategoryVisibility(),
+    getCategoryCovers(),
+  ]);
   const visible = isCategoryVisible(category.name, categoryVisibility);
   const items = visible
     ? (await getDb()
@@ -41,14 +46,13 @@ export default async function CategoryPage({
     <main>
       <StorefrontHeader />
       <section className="section wrap">
-        <div className="section-heading">
+        <div className={visible ? "section-heading category-page-heading" : "section-heading"}>
           {visible ? (
             <>
-              <div>
-                <p className="eyebrow dark">Explore the market</p>
-                <h1>{category.name}</h1>
-              </div>
-              <p>{category.description}</p>
+              <CategoryCoverHeader
+                category={category}
+                imageKey={categoryCovers[category.slug]}
+              />
             </>
           ) : (
             <div className="empty-market">

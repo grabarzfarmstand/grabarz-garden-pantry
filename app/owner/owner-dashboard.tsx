@@ -67,6 +67,7 @@ type StorefrontMode = "coming_soon" | "open";
 type Category = {
   slug: string;
   name: string;
+  image: string;
 };
 
 type ShippingAddress = {
@@ -227,6 +228,7 @@ export default function OwnerDashboard({
   initialFarmstandAnnouncement,
   initialCategories,
   initialCategoryVisibility,
+  initialCategoryCovers,
   displayName,
   authMethod,
 }: {
@@ -237,6 +239,7 @@ export default function OwnerDashboard({
   initialFarmstandAnnouncement: FarmstandAnnouncement;
   initialCategories: Category[];
   initialCategoryVisibility: Record<string, boolean>;
+  initialCategoryCovers: Record<string, string>;
   displayName: string;
   authMethod: "access" | "password";
 }) {
@@ -255,6 +258,9 @@ export default function OwnerDashboard({
   const [categoryVisibility, setCategoryVisibility] = useState(initialCategoryVisibility);
   const [categoryVisibilityBusy, setCategoryVisibilityBusy] = useState(false);
   const [categoryVisibilityMessage, setCategoryVisibilityMessage] = useState("");
+  const [categoryCovers, setCategoryCovers] = useState(initialCategoryCovers);
+  const [savingCategoryCover, setSavingCategoryCover] = useState<string | null>(null);
+  const [categoryCoverMessages, setCategoryCoverMessages] = useState<Record<string, string>>({});
   const [previewSessionMessage, setPreviewSessionMessage] = useState("");
   const [addFormFieldsKey, setAddFormFieldsKey] = useState(0);
 
@@ -356,6 +362,50 @@ export default function OwnerDashboard({
       setCategoryVisibilityMessage("We could not reach the server. Please try again.");
     } finally {
       setCategoryVisibilityBusy(false);
+    }
+  }
+
+  async function uploadCategoryCover(
+    event: React.FormEvent<HTMLFormElement>,
+    category: Category,
+  ) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    if (!form.reportValidity()) return;
+    setSavingCategoryCover(category.slug);
+    setCategoryCoverMessages((current) => ({ ...current, [category.slug]: "" }));
+    try {
+      const response = await fetch("/api/owner/category-covers", {
+        method: "POST",
+        body: new FormData(form),
+      });
+      const data = await response.json() as {
+        error?: string;
+        categorySlug?: string;
+        imageKey?: string;
+        warning?: string;
+      };
+      const imageKey = data.imageKey;
+      if (!response.ok || data.categorySlug !== category.slug || !imageKey) {
+        setCategoryCoverMessages((current) => ({
+          ...current,
+          [category.slug]: data.error ?? "We could not save this category cover.",
+        }));
+        return;
+      }
+      setCategoryCovers((current) => ({ ...current, [category.slug]: imageKey }));
+      form.reset();
+      setCategoryCoverMessages((current) => ({
+        ...current,
+        [category.slug]: data.warning ?? "Category cover saved.",
+      }));
+    } catch {
+      setCategoryCoverMessages((current) => ({
+        ...current,
+        [category.slug]: "We could not reach the server. Please try again.",
+      }));
+    } finally {
+      setSavingCategoryCover(null);
     }
   }
 
@@ -474,7 +524,8 @@ export default function OwnerDashboard({
         </p>
         {storefrontModeMessage && <p className="form-message" role="status">{storefrontModeMessage}</p>}
       </section>
-      <section className="owner-card category-visibility-card">
+      <div className="category-settings-grid">
+        <section className="owner-card category-visibility-card">
         <div>
           <h2>Category Visibility</h2>
           <p className="helper">Hide seasonal categories from shoppers without changing their products.</p>
@@ -505,7 +556,51 @@ export default function OwnerDashboard({
         {categoryVisibilityMessage && (
           <p className="form-message" role="status">{categoryVisibilityMessage}</p>
         )}
-      </section>
+        </section>
+        <section className="owner-card category-covers-card">
+        <div>
+          <h2>Category Cover Photos</h2>
+          <p className="helper">Upload or replace the homepage card and category-page header photo. JPG, PNG or WebP up to 12 MB.</p>
+        </div>
+        <div className="category-cover-list">
+          {initialCategories.map((category) => {
+            const imageKey = categoryCovers[category.slug];
+            const image = imageKey ? imageUrl(imageKey) : category.image;
+            const categoryLabel = category.name === "Bath & Home"
+              ? "Rustic Kettle / Bath & Home"
+              : category.name;
+            return (
+              <article className="category-cover-row" key={category.slug}>
+                <img className="category-cover-preview" src={image} alt={`${categoryLabel} cover preview`} />
+                <div className="category-cover-controls">
+                  <strong>{categoryLabel}</strong>
+                  <form onSubmit={(event) => void uploadCategoryCover(event, category)}>
+                    <input type="hidden" name="categorySlug" value={category.slug} />
+                    <label className="category-cover-file-label" htmlFor={`category-cover-${category.slug}`}>
+                      {imageKey ? "Replace cover photo" : "Upload cover photo"}
+                    </label>
+                    <input
+                      id={`category-cover-${category.slug}`}
+                      name="photo"
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
+                      required
+                    />
+                    <button className="category-cover-save" type="submit" disabled={savingCategoryCover !== null}>
+                      {savingCategoryCover === category.slug ? "Uploading…" : imageKey ? "Replace" : "Upload"}
+                    </button>
+                  </form>
+                  {categoryCoverMessages[category.slug] && (
+                    <p className="category-cover-message" role="status">{categoryCoverMessages[category.slug]}</p>
+                  )}
+                  {!imageKey && <small>Showing the current default photo.</small>}
+                </div>
+              </article>
+            );
+          })}
+        </div>
+        </section>
+      </div>
       <section className="owner-card farmstand-announcement-owner">
         <div>
           <h2>Farmstand Announcement</h2>

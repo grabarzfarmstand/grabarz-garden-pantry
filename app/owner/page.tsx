@@ -7,6 +7,7 @@ import { MIN_OWNER_PASSWORD_LENGTH } from "@/lib/owner-session";
 import { getStorefrontMode } from "@/lib/storefront-mode";
 import { getFarmstandAnnouncement } from "@/lib/farmstand-announcement";
 import { getCategoryVisibility } from "@/lib/category-visibility";
+import { getCategoryCovers } from "@/lib/category-covers";
 import OwnerDashboard from "./owner-dashboard";
 import { StorefrontFooter, StorefrontHeader, storeCategories } from "@/components/storefront";
 /* eslint-disable @next/next/no-html-link-for-pages */
@@ -97,13 +98,14 @@ export default async function OwnerPage({
     );
   }
   const db = getDb();
-  const [items, recentOrders, messages, storefrontMode, farmstandAnnouncement, categoryVisibility] = await Promise.all([
+  const [items, recentOrders, messages, storefrontMode, farmstandAnnouncement, categoryVisibility, categoryCovers] = await Promise.all([
     db.select().from(products).orderBy(desc(products.createdAt)),
     db.select().from(orders).where(gt(orders.totalPaidCents, 0)).orderBy(desc(orders.paidAt)).limit(50),
     db.select().from(customerMessages).orderBy(desc(customerMessages.createdAt)).limit(100),
     getStorefrontMode(),
     getFarmstandAnnouncement(),
     getCategoryVisibility(),
+    getCategoryCovers(),
   ]);
-  return <><OwnerDashboard initialItems={items} initialOrders={recentOrders} initialMessages={messages} initialStorefrontMode={storefrontMode} initialFarmstandAnnouncement={farmstandAnnouncement} initialCategories={storeCategories.map(({ slug, name }) => ({ slug, name }))} initialCategoryVisibility={categoryVisibility} displayName={user.displayName} authMethod={user.authMethod} /><StorefrontFooter /></>;
+  return <><OwnerDashboard initialItems={items} initialOrders={recentOrders} initialMessages={messages} initialStorefrontMode={storefrontMode} initialFarmstandAnnouncement={farmstandAnnouncement} initialCategories={storeCategories.map(({ slug, name, image }) => ({ slug, name, image }))} initialCategoryVisibility={categoryVisibility} initialCategoryCovers={categoryCovers} displayName={user.displayName} authMethod={user.authMethod} /><StorefrontFooter /></>;
 }

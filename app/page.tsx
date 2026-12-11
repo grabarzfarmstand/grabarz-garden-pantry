@@ -7,6 +7,7 @@ import {
 import { ComingSoonPage } from "@/components/coming-soon";
 import { getFarmstandAnnouncement } from "@/lib/farmstand-announcement";
 import { getCategoryVisibility } from "@/lib/category-visibility";
+import { getCategoryCovers } from "@/lib/category-covers";
 import { shouldShowComingSoon } from "@/lib/storefront-mode";
 
 export const dynamic = "force-dynamic";
@@ -19,9 +20,10 @@ export default async function Home({
   if (await shouldShowComingSoon()) return <ComingSoonPage />;
 
   const checkoutResult = (await searchParams)?.checkout;
-  const [farmstandAnnouncement, categoryVisibility] = await Promise.all([
+  const [farmstandAnnouncement, categoryVisibility, categoryCovers] = await Promise.all([
     getFarmstandAnnouncement(),
     getCategoryVisibility(),
+    getCategoryCovers(),
   ]);
 
   return (
@@ -91,7 +93,7 @@ export default async function Home({
               shelf, kitchen and family schedule.
             </p>
           </div>
-          <CategoryCards visibility={categoryVisibility} />
+          <CategoryCards visibility={categoryVisibility} coverImages={categoryCovers} />
         </div>
       </section>
 

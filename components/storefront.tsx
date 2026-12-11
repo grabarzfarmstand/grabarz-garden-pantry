@@ -118,14 +118,21 @@ export function StorefrontFooter() {
 
 export function CategoryCards({
   visibility,
+  coverImages,
 }: {
   visibility: CategoryVisibility;
+  coverImages: Record<string, string>;
 }) {
   return (
     <div className="category-grid">
       {storeCategories.filter((category) => visibility[category.slug] !== false).map((category) => (
         <a className="category" href={`/category/${category.slug}`} key={category.slug}>
-          <img src={category.image} alt="" />
+          <img
+            src={coverImages[category.slug]
+              ? `/api/images?key=${encodeURIComponent(coverImages[category.slug])}`
+              : category.image}
+            alt=""
+          />
           <div>
             <h3>{category.name}</h3>
             <p>{category.description}</p>
@@ -133,6 +140,30 @@ export function CategoryCards({
         </a>
       ))}
     </div>
+  );
+}
+
+export function CategoryCoverHeader({
+  category,
+  imageKey,
+}: {
+  category: (typeof storeCategories)[number];
+  imageKey?: string;
+}) {
+  return (
+    <header className="category-cover-header">
+      <img
+        src={imageKey
+          ? `/api/images?key=${encodeURIComponent(imageKey)}`
+          : category.image}
+        alt=""
+      />
+      <div>
+        <p className="eyebrow dark">Explore the market</p>
+        <h1>{category.name}</h1>
+        <p>{category.description}</p>
+      </div>
+    </header>
   );
 }
 
