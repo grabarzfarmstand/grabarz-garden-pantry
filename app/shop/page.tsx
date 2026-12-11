@@ -2,9 +2,9 @@ import { desc, eq } from "drizzle-orm";
 import { getDb } from "@/db";
 import { products } from "@/db/schema";
 import {
-  CategoryLinks,
   FarmstandAnnouncementBanner,
   ProductGrid,
+  SubcategoryFilterPills,
   StorefrontFooter,
   StorefrontHeader,
 } from "@/components/storefront";
@@ -12,12 +12,18 @@ import { ComingSoonPage } from "@/components/coming-soon";
 import { getFarmstandAnnouncement } from "@/lib/farmstand-announcement";
 import { getCategoryVisibility, isCategoryVisible } from "@/lib/category-visibility";
 import { shouldShowComingSoon } from "@/lib/storefront-mode";
+import { SUBCATEGORIES_BY_CATEGORY } from "@/lib/subcategories";
 
 export const dynamic = "force-dynamic";
 
-export default async function ShopPage() {
+export default async function ShopPage({
+  searchParams,
+}: {
+  searchParams?: Promise<{ subcategory?: string }>;
+}) {
   if (await shouldShowComingSoon()) return <ComingSoonPage />;
 
+  const params = await searchParams;
   const [publishedItems, farmstandAnnouncement, categoryVisibility] = await Promise.all([
     getDb()
       .select()
@@ -27,9 +33,12 @@ export default async function ShopPage() {
     getFarmstandAnnouncement(),
     getCategoryVisibility(),
   ]);
-  const items = publishedItems.filter((item) =>
+  const visibleItems = publishedItems.filter((item) =>
     isCategoryVisible(item.category, categoryVisibility),
   );
+  const items = params?.subcategory
+    ? visibleItems.filter((item) => item.subcategory === params.subcategory)
+    : visibleItems;
 
   return (
     <main>
@@ -42,7 +51,12 @@ export default async function ShopPage() {
           </div>
           <p>Browse currently published pantry, garden, home and neighbor-made goods.</p>
         </div>
-        <CategoryLinks visibility={categoryVisibility} />
+        <SubcategoryFilterPills
+          items={visibleItems}
+          selected={params?.subcategory}
+          basePath="/shop"
+          categories={Object.values(SUBCATEGORIES_BY_CATEGORY).flat()}
+        />
         <FarmstandAnnouncementBanner announcement={farmstandAnnouncement} />
         <ProductGrid
           items={items}

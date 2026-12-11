@@ -4,6 +4,11 @@ import { useEffect, useState } from "react";
 import { productFulfillmentChoices } from "@/lib/fulfillment";
 import { getDeliveryTierForZip } from "@/lib/delivery-zips";
 import {
+  CUSTOM_SUBCATEGORY_VALUE,
+  SUBCATEGORIES_BY_CATEGORY,
+} from "@/lib/subcategories";
+import { CustomerChoiceFields } from "@/components/customer-choice-fields";
+import {
   FARMSTAND_ANNOUNCEMENT_MAX_LENGTH,
   type FarmstandAnnouncement,
 } from "@/lib/farmstand-announcement-contract";
@@ -14,11 +19,13 @@ type Product = {
   id: string;
   name: string;
   category: string;
+  subcategory: string;
   priceCents: number;
   quantity: number;
   description: string;
   fulfillment: string;
   imageKey: string;
+  choicesJson: string;
   status: string;
   createdAt: number;
   updatedAt: number;
@@ -52,6 +59,7 @@ type OrderLine = {
   quantity: number;
   priceCents?: number;
   category?: string;
+  selectedOptions?: string;
 };
 
 type StorefrontMode = "coming_soon" | "open";
@@ -78,6 +86,68 @@ function imageUrl(imageKey: string) {
   return `/api/images?key=${encodeURIComponent(imageKey)}`;
 }
 
+function CategoryAndSubcategoryFields({
+  id,
+  category,
+  subcategory,
+}: {
+  id: string;
+  category: string;
+  subcategory?: string;
+}) {
+  const [selectedCategory, setSelectedCategory] = useState(category);
+  const presets = SUBCATEGORIES_BY_CATEGORY[selectedCategory] ?? SUBCATEGORIES_BY_CATEGORY.Pantry;
+  const isPreset = Boolean(subcategory && presets.includes(subcategory));
+  const [selected, setSelected] = useState(subcategory ? (isPreset ? subcategory : CUSTOM_SUBCATEGORY_VALUE) : "");
+  const [customValue, setCustomValue] = useState(subcategory && !isPreset ? subcategory : "");
+
+  return (
+    <>
+      <div className="field">
+        <label htmlFor={`${id}-category`}>Category</label>
+        <select
+          id={`${id}-category`}
+          name="category"
+          value={selectedCategory}
+          required
+          onChange={(event) => {
+            setSelectedCategory(event.currentTarget.value);
+            setSelected("");
+            setCustomValue("");
+          }}
+        >
+          <option>Pantry</option><option>Garden</option><option>Bath & Home</option>
+          <option>Neighbor-Made</option><option>Second Story Finds</option>
+        </select>
+      </div>
+      <div className="field">
+        <label htmlFor={id}>Subcategory</label>
+        <select
+          id={id}
+          name="subcategory"
+          value={selected}
+          onChange={(event) => setSelected(event.currentTarget.value)}
+        >
+          <option value="">Choose a subcategory</option>
+          {presets.map((subcategory) => <option key={subcategory} value={subcategory}>{subcategory}</option>)}
+          <option value={CUSTOM_SUBCATEGORY_VALUE}>Custom...</option>
+        </select>
+        <label htmlFor={`${id}-custom`}>Custom subcategory</label>
+        <input
+          id={`${id}-custom`}
+          name="customSubcategory"
+          value={customValue}
+          placeholder="Enter a custom subcategory"
+          maxLength={80}
+          disabled={selected !== CUSTOM_SUBCATEGORY_VALUE}
+          onChange={(event) => setCustomValue(event.currentTarget.value)}
+        />
+        <small>Select “Custom...” to enter a subcategory not listed above.</small>
+      </div>
+    </>
+  );
+}
+
 function parseOrderItems(json: string): OrderLine[] | null {
   let parsed: unknown;
   try {
@@ -102,7 +172,10 @@ function parseOrderItems(json: string): OrderLine[] | null {
     const category = "category" in item && typeof item.category === "string"
       ? item.category
       : undefined;
-    lines.push({ name: name || "Item", quantity: item.quantity, priceCents, category });
+    const selectedOptions = "selectedOptions" in item && typeof item.selectedOptions === "string"
+      ? item.selectedOptions
+      : undefined;
+    lines.push({ name: name || "Item", quantity: item.quantity, priceCents, category, selectedOptions });
   }
   return lines;
 }
@@ -183,6 +256,7 @@ export default function OwnerDashboard({
   const [categoryVisibilityBusy, setCategoryVisibilityBusy] = useState(false);
   const [categoryVisibilityMessage, setCategoryVisibilityMessage] = useState("");
   const [previewSessionMessage, setPreviewSessionMessage] = useState("");
+  const [addFormFieldsKey, setAddFormFieldsKey] = useState(0);
 
   useEffect(() => {
     if (authMethod !== "access") return;
@@ -300,6 +374,7 @@ export default function OwnerDashboard({
       }
       setItems((old) => [newProduct, ...old]);
       form.reset();
+      setAddFormFieldsKey((current) => current + 1);
       setMessage("Saved! Your product is in the list on the right.");
     } catch {
       setMessage("We could not reach the server. Please try again.");
@@ -486,13 +561,14 @@ export default function OwnerDashboard({
           <form className="product-form" onSubmit={addProduct}>
             <div className="field"><label htmlFor="photo">Product photo</label><input id="photo" name="photo" type="file" accept="image/jpeg,image/png,image/webp" required /><small>JPG, PNG or WebP. A bright, clear photo works best.</small></div>
             <div className="field"><label htmlFor="name">Product name</label><input id="name" name="name" placeholder="Example: Dirty Chai Soap" required /></div>
-            <div className="field"><label htmlFor="category">Department</label><select id="category" name="category" required><option>Pantry</option><option>Garden</option><option>Bath & Home</option><option>Neighbor-Made</option><option>Second Story Finds</option></select></div>
+            <CategoryAndSubcategoryFields key={addFormFieldsKey} id="subcategory" category="Pantry" />
             <div className="two-fields"><div className="field"><label htmlFor="price">Price</label><input id="price" name="price" type="number" min="0" step=".01" placeholder="8.00" required /></div><div className="field"><label htmlFor="quantity">Quantity available</label><input id="quantity" name="quantity" type="number" min="0" step="1" defaultValue="1" required /></div></div>
             <div className="field"><label htmlFor="fulfillment">How customers receive it</label><select id="fulfillment" name="fulfillment" defaultValue="" required>
               <option value="" disabled>Choose fulfillment options</option>
               {productFulfillmentChoices.map((choice) => <option key={choice}>{choice}</option>)}
             </select><small>Pickup is included unless you choose an “only” option or “No Pickup.”</small></div>
             <div className="field"><label htmlFor="description">Short description</label><textarea id="description" name="description" placeholder="Tell customers what makes it special." required /></div>
+            <CustomerChoiceFields key={addFormFieldsKey} />
             <label className="checkline"><input name="published" type="checkbox" value="yes" /> Show this product in the store immediately</label>
             {message && <p className="form-message" role="status">{message}</p>}
             <button className="save-button" disabled={busy}>{busy ? "Uploading and saving…" : "Upload product"}</button>
@@ -507,7 +583,7 @@ export default function OwnerDashboard({
             }} /></div>
             <div className="owner-item-content">
               <span className={"status " + item.status}>{item.status === "published" ? "Published" : "Hidden"}</span><h3>{item.name}</h3>
-              <p>${(item.priceCents / 100).toFixed(2)} · {item.quantity} available · {item.category}</p>
+              <p>${(item.priceCents / 100).toFixed(2)} · {item.quantity} available · {item.category}{item.subcategory ? ` · ${item.subcategory}` : ""}</p>
               <div className="owner-actions">
                 <button onClick={() => changeStatus(item)}>{item.status === "published" ? "Hide from store" : "Publish to store"}</button>
                 <button type="button" onClick={() => { setListMessage(""); setEditingId(editingId === item.id ? null : item.id); }}>Edit</button>
@@ -515,6 +591,7 @@ export default function OwnerDashboard({
               </div>
               {editingId === item.id && <form className="product-form owner-edit-form" onSubmit={(event) => updateProduct(event, item)}>
                 <div className="field"><label htmlFor={`edit-name-${item.id}`}>Product name</label><input id={`edit-name-${item.id}`} name="name" defaultValue={item.name} required /></div>
+                <CategoryAndSubcategoryFields id={`edit-subcategory-${item.id}`} category={item.category} subcategory={item.subcategory} />
                 <div className="two-fields">
                   <div className="field"><label htmlFor={`edit-price-${item.id}`}>Price</label><input id={`edit-price-${item.id}`} name="price" type="number" min="0" step=".01" defaultValue={(item.priceCents / 100).toFixed(2)} required /></div>
                   <div className="field"><label htmlFor={`edit-quantity-${item.id}`}>Quantity available</label><input id={`edit-quantity-${item.id}`} name="quantity" type="number" min="0" step="1" defaultValue={item.quantity} required /></div>
@@ -525,6 +602,7 @@ export default function OwnerDashboard({
                   {!productFulfillmentChoices.includes(item.fulfillment) && <option>{item.fulfillment}</option>}
                 </select><small>Pickup is included unless you choose an “only” option or “No Pickup.”</small></div>
                 <div className="field"><label htmlFor={`edit-photo-${item.id}`}>Replace photo (optional)</label><input id={`edit-photo-${item.id}`} name="photo" type="file" accept="image/jpeg,image/png,image/webp" /><small>Leave blank to keep the current photo.</small></div>
+                <CustomerChoiceFields initialJson={item.choicesJson} />
                 <div className="owner-edit-actions">
                   <button className="save-button" disabled={savingId === item.id}>{savingId === item.id ? "Saving…" : "Save changes"}</button>
                   <button type="button" onClick={() => setEditingId(null)}>Cancel</button>
@@ -605,6 +683,7 @@ export default function OwnerDashboard({
                       <ul className="recent-order-items">
                         {lines.map((line, index) => <li key={`${line.name}-${index}`}>
                           {line.name} × {line.quantity}
+                          {line.selectedOptions ? <small className="order-choice-detail">Choices: {line.selectedOptions}</small> : null}
                           {line.priceCents === undefined ? "" : ` · ${formatMoney(line.priceCents * line.quantity, order.currency)}`}
                         </li>)}
                       </ul>

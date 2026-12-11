@@ -1,7 +1,9 @@
-import { AddToCartButton, CartButton } from "@/components/cart";
+import { CartButton } from "@/components/cart";
+import { ProductCard } from "@/components/product-card";
 import { getProductFulfillmentDisplay } from "@/lib/fulfillment";
 import type { FarmstandAnnouncement } from "@/lib/farmstand-announcement-contract";
 import type { CategoryVisibility } from "@/lib/category-visibility";
+import { parseProductChoiceGroups } from "@/lib/product-choices";
 
 /* eslint-disable @next/next/no-html-link-for-pages */
 
@@ -42,11 +44,13 @@ type StoreProduct = {
   id: string;
   name: string;
   category: string;
+  subcategory: string;
   description: string;
   priceCents: number;
   quantity: number;
   fulfillment: string;
   imageKey: string;
+  choicesJson: string;
 };
 
 export function StorefrontHeader() {
@@ -66,6 +70,21 @@ export function StorefrontHeader() {
         </a>
         <div className="navlinks">
           <a href="/shop">Shop</a>
+          <details className="nav-category-menu">
+            <summary>Pantry <span aria-hidden="true">▾</span></summary>
+            <div className="nav-submenu">
+              <a href="/shop?subcategory=Jams%20%26%20Jellies">Jams &amp; Jellies</a>
+              <a href="/shop?subcategory=Baked%20Goods">Baked Goods</a>
+            </div>
+          </details>
+          <details className="nav-category-menu">
+            <summary>Bath &amp; Home <span aria-hidden="true">▾</span></summary>
+            <div className="nav-submenu">
+              <a href="/soap?subcategory=Artisan%20Soaps">Artisan Soaps</a>
+              <a href="/soap?subcategory=Shampoo%20%26%20Conditioner%20Bars">Shampoo &amp; Conditioner Bars</a>
+              <a href="/soap?subcategory=Aroma%20Tiles">Aroma Tiles</a>
+            </div>
+          </details>
           <a className="how-link" href="/how-it-works">How it works</a>
           <a href="/about">About</a>
           <a href="/contact">Contact</a>
@@ -133,6 +152,38 @@ export function CategoryLinks({
   );
 }
 
+export function SubcategoryFilterPills({
+  items,
+  selected,
+  basePath,
+  categories,
+}: {
+  items: Pick<StoreProduct, "category" | "subcategory">[];
+  selected?: string;
+  basePath: string;
+  categories: string[];
+}) {
+  const custom = items
+    .filter((item) => item.subcategory && !categories.includes(item.subcategory))
+    .map((item) => item.subcategory);
+  const subcategories = [...new Set([...categories, ...custom])];
+  return (
+    <nav className="subcategory-filters" aria-label="Filter by subcategory">
+      <a className={!selected ? "active" : ""} href={basePath} aria-current={!selected ? "page" : undefined}>All</a>
+      {subcategories.map((subcategory) => (
+        <a
+          className={selected === subcategory ? "active" : ""}
+          href={`${basePath}?subcategory=${encodeURIComponent(subcategory)}`}
+          aria-current={selected === subcategory ? "page" : undefined}
+          key={subcategory}
+        >
+          {subcategory}
+        </a>
+      ))}
+    </nav>
+  );
+}
+
 export function FarmstandAnnouncementBanner({
   announcement,
 }: {
@@ -168,40 +219,11 @@ export function ProductGrid({
   return (
     <div className="product-grid">
       {items.map((item) => (
-        <article className="product" key={item.id}>
-          <img src={`/api/images?key=${encodeURIComponent(item.imageKey)}`} alt={item.name} />
-          <div className="product-body">
-            <div className="product-badges">
-              <span className="pill">{item.category}</span>
-              {item.quantity === 0 && <span className="sold-out-badge" role="status">Sold Out</span>}
-            </div>
-            <h2>{item.name}</h2>
-            <p>{item.description}</p>
-            {item.category === "Pantry" && (
-              <p className="food-disclosure">
-                <strong>This product is homemade and is not prepared in an inspected food establishment</strong>
-              </p>
-            )}
-            <div className="product-meta">
-              <strong>
-                {new Intl.NumberFormat("en-US", {
-                  style: "currency",
-                  currency: "USD",
-                }).format(item.priceCents / 100)}
-              </strong>
-              <span>{item.quantity > 0 ? `${item.quantity} available` : "Sold out"}</span>
-            </div>
-            <div className="fulfillment">{getProductFulfillmentDisplay(item.fulfillment)}</div>
-            <AddToCartButton
-              product={{
-                id: item.id,
-                name: item.name,
-                priceCents: item.priceCents,
-                stock: item.quantity,
-              }}
-            />
-          </div>
-        </article>
+        <ProductCard
+          item={{ ...item, fulfillment: getProductFulfillmentDisplay(item.fulfillment) }}
+          choices={parseProductChoiceGroups(item.choicesJson) ?? []}
+          key={item.id}
+        />
       ))}
     </div>
   );

@@ -1,0 +1,2 @@
+ALTER TABLE products ADD COLUMN subcategory TEXT NOT NULL DEFAULT '';
+ALTER TABLE products ADD COLUMN choices_json TEXT NOT NULL DEFAULT '[]';

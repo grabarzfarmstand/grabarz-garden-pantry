@@ -14,6 +14,7 @@ type CheckoutItem = {
   quantity: number;
   category?: string;
   fulfillment?: string;
+  selectedOptions?: string;
 };
 type StripeEvent = {
   id: string;
@@ -133,9 +134,14 @@ function parseItems(itemsJson: string): CheckoutItem[] | null {
         "fulfillment" in item && typeof item.fulfillment === "string"
           ? item.fulfillment
           : undefined;
-      items.push({ id: item.id, quantity: item.quantity, category, fulfillment });
+      const selectedOptions =
+        "selectedOptions" in item && typeof item.selectedOptions === "string"
+          ? item.selectedOptions
+          : undefined;
+      items.push({ id: item.id, quantity: item.quantity, category, fulfillment, selectedOptions });
     }
-    if (new Set(items.map((item) => item.id)).size !== items.length) return null;
+    const lineKeys = items.map((item) => `${item.id}\u0000${item.selectedOptions ?? ""}`);
+    if (new Set(lineKeys).size !== items.length) return null;
     return items;
   } catch {
     return null;
@@ -204,6 +210,11 @@ async function applyPaidCheckout(event: StripeEvent, session: CheckoutSession) {
     console.error("Stored Checkout order has invalid item data.", orderId);
     return Response.json({ error: "Order item data is invalid." }, { status: 500 });
   }
+  const inventoryQuantities = new Map<string, number>();
+  for (const item of items) {
+    inventoryQuantities.set(item.id, (inventoryQuantities.get(item.id) ?? 0) + item.quantity);
+  }
+  const inventoryItems = [...inventoryQuantities].map(([id, quantity]) => ({ id, quantity }));
 
   let fulfillmentOption = "Legacy fulfillment";
   let shippingCents = 0;
@@ -290,9 +301,9 @@ async function applyPaidCheckout(event: StripeEvent, session: CheckoutSession) {
     return Response.json({ received: true });
   }
 
-  const caseClauses = items.map(() => "WHEN ? THEN ?").join(" ");
-  const idPlaceholders = items.map(() => "?").join(", ");
-  const stockChecks = items.map(() => "(id = ? AND quantity >= ?)").join(" OR ");
+  const caseClauses = inventoryItems.map(() => "WHEN ? THEN ?").join(" ");
+  const idPlaceholders = inventoryItems.map(() => "?").join(", ");
+  const stockChecks = inventoryItems.map(() => "(id = ? AND quantity >= ?)").join(" OR ");
   const updateInventory = env.DB.prepare(
     `UPDATE products
      SET quantity = quantity - CASE id ${caseClauses} ELSE 0 END, updated_at = ?
@@ -304,11 +315,11 @@ async function applyPaidCheckout(event: StripeEvent, session: CheckoutSession) {
            AND (stripe_session_id IS NULL OR stripe_session_id = ?)
        )`,
   ).bind(
-    ...items.flatMap((item) => [item.id, item.quantity]),
+    ...inventoryItems.flatMap((item) => [item.id, item.quantity]),
     Date.now(),
-    ...items.map((item) => item.id),
-    ...items.flatMap((item) => [item.id, item.quantity]),
-    items.length,
+    ...inventoryItems.map((item) => item.id),
+    ...inventoryItems.flatMap((item) => [item.id, item.quantity]),
+    inventoryItems.length,
     orderId,
     session.id,
   );
@@ -319,7 +330,7 @@ async function applyPaidCheckout(event: StripeEvent, session: CheckoutSession) {
      WHERE id = ? AND status = 'pending'
        AND (stripe_session_id IS NULL OR stripe_session_id = ?)
        AND changes() = ?`,
-  ).bind(session.id, event.id, Date.now(), orderId, session.id, items.length);
+  ).bind(session.id, event.id, Date.now(), orderId, session.id, inventoryItems.length);
 
   const recordPaidOrder = env.DB.prepare(
     `INSERT OR IGNORE INTO orders (
@@ -336,7 +347,7 @@ async function applyPaidCheckout(event: StripeEvent, session: CheckoutSession) {
 
   const results = await env.DB.batch([updateInventory, markOrderPaid, recordPaidOrder]);
   if (
-    results[0].meta.changes !== items.length ||
+    results[0].meta.changes !== inventoryItems.length ||
     results[1].meta.changes !== 1 ||
     results[2].meta.changes !== 1
   ) {

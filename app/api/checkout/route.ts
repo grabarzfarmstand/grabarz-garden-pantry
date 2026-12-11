@@ -5,6 +5,7 @@ import { getDb } from "@/db";
 import { getCheckoutFulfillmentOptions } from "@/lib/fulfillment";
 import { getStripeConfig } from "@/lib/stripe-config";
 import { getCategoryVisibility, isCategoryVisible } from "@/lib/category-visibility";
+import { parseProductChoiceGroups } from "@/lib/product-choices";
 
 export const dynamic = "force-dynamic";
 
@@ -51,6 +52,11 @@ export async function POST(request: Request) {
   }
 
   const quantities = new Map<string, number>();
+  const requestedLines = new Map<string, {
+    id: string;
+    quantity: number;
+    selectedOptions: Record<string, string>;
+  }>();
   for (const item of body.items) {
     if (
       !item ||
@@ -73,6 +79,39 @@ export async function POST(request: Request) {
       return Response.json({ error: "An item quantity exceeds the checkout limit." }, { status: 400 });
     }
     quantities.set(item.id, quantity);
+    const selectedOptions: Record<string, string> = {};
+    if ("selectedOptions" in item) {
+      if (
+        !item.selectedOptions ||
+        typeof item.selectedOptions !== "object" ||
+        Array.isArray(item.selectedOptions) ||
+        Object.keys(item.selectedOptions).length > 8
+      ) {
+        return Response.json({ error: "A product choice is invalid." }, { status: 400 });
+      }
+      for (const [group, option] of Object.entries(item.selectedOptions)) {
+        if (
+          !group.trim() ||
+          group.length > 80 ||
+          typeof option !== "string" ||
+          !option.trim() ||
+          option.length > 100
+        ) {
+          return Response.json({ error: "A product choice is invalid." }, { status: 400 });
+        }
+        selectedOptions[group] = option;
+      }
+    }
+    const sortedOptions = Object.fromEntries(
+      Object.entries(selectedOptions).sort(([left], [right]) => left.localeCompare(right)),
+    );
+    const lineKey = `${item.id}\u0000${JSON.stringify(sortedOptions)}`;
+    const existingLine = requestedLines.get(lineKey);
+    requestedLines.set(lineKey, {
+      id: item.id,
+      quantity: (existingLine?.quantity ?? 0) + item.quantity,
+      selectedOptions: sortedOptions,
+    });
   }
 
   try {
@@ -96,6 +135,7 @@ export async function POST(request: Request) {
       priceCents: number;
       category: string;
       fulfillment: string;
+      selectedOptions: string;
     }[] = [];
     let amountCents = 0;
     for (const [id, quantity] of quantities) {
@@ -113,6 +153,31 @@ export async function POST(request: Request) {
       ) {
         return Response.json({ error: "An item has an invalid price and cannot be purchased." }, { status: 409 });
       }
+    }
+    for (const requestedLine of requestedLines.values()) {
+      const { id, quantity, selectedOptions } = requestedLine;
+      const product = productById.get(id);
+      if (!product) {
+        return Response.json({ error: "One or more items are no longer available." }, { status: 409 });
+      }
+      const choiceGroups = parseProductChoiceGroups(product.choicesJson);
+      if (!choiceGroups) {
+        return Response.json({ error: "A product has invalid customer choices and cannot be purchased." }, { status: 409 });
+      }
+      if (
+        Object.keys(selectedOptions).length !== choiceGroups.length ||
+        choiceGroups.some((group) =>
+          !group.options.some((option) => option.name === selectedOptions[group.name]),
+        )
+      ) {
+        return Response.json({ error: `Choose each available option for ${product.name}.` }, { status: 400 });
+      }
+      const selectedOptionsText = choiceGroups
+        .map((group) => `${group.name}: ${selectedOptions[group.name]}`)
+        .join("; ");
+      if (selectedOptionsText.length > 450) {
+        return Response.json({ error: "Selected product choices are too long." }, { status: 400 });
+      }
       amountCents += product.priceCents * quantity;
       lineItems.push({
         id,
@@ -121,6 +186,7 @@ export async function POST(request: Request) {
         priceCents: product.priceCents,
         category: product.category,
         fulfillment: product.fulfillment,
+        selectedOptions: selectedOptionsText,
       });
     }
 
@@ -189,7 +255,16 @@ export async function POST(request: Request) {
     lineItems.forEach((item, index) => {
       params.set(`line_items[${index}][price_data][currency]`, "usd");
       params.set(`line_items[${index}][price_data][unit_amount]`, String(item.priceCents));
-      params.set(`line_items[${index}][price_data][product_data][name]`, item.name);
+      params.set(
+        `line_items[${index}][price_data][product_data][name]`,
+        item.selectedOptions ? `${item.name} — ${item.selectedOptions}` : item.name,
+      );
+      if (item.selectedOptions) {
+        params.set(
+          `line_items[${index}][price_data][product_data][metadata][selected_options]`,
+          item.selectedOptions,
+        );
+      }
       params.set(`line_items[${index}][quantity]`, String(item.quantity));
     });
 

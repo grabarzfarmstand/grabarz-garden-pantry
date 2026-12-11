@@ -3,18 +3,25 @@ import { getDb } from "@/db";
 import { products } from "@/db/schema";
 import {
   ProductGrid,
+  SubcategoryFilterPills,
   StorefrontFooter,
   StorefrontHeader,
 } from "@/components/storefront";
 import { ComingSoonPage } from "@/components/coming-soon";
 import { shouldShowComingSoon } from "@/lib/storefront-mode";
 import { getCategoryVisibility } from "@/lib/category-visibility";
+import { SUBCATEGORIES_BY_CATEGORY } from "@/lib/subcategories";
 
 export const dynamic = "force-dynamic";
 
-export default async function SoapPage() {
+export default async function SoapPage({
+  searchParams,
+}: {
+  searchParams?: Promise<{ subcategory?: string }>;
+}) {
   if (await shouldShowComingSoon()) return <ComingSoonPage />;
 
+  const params = await searchParams;
   const [items, categoryVisibility] = await Promise.all([
     getDb()
       .select()
@@ -23,9 +30,12 @@ export default async function SoapPage() {
       .orderBy(desc(products.createdAt)),
     getCategoryVisibility(),
   ]);
-  const soapItems = categoryVisibility["bath-home"]
+  const visibleSoapItems = categoryVisibility["bath-home"]
     ? items.filter((item) => item.category === "Bath & Home")
     : [];
+  const soapItems = params?.subcategory
+    ? visibleSoapItems.filter((item) => item.subcategory === params.subcategory)
+    : visibleSoapItems;
 
   return (
     <main>
@@ -38,6 +48,12 @@ export default async function SoapPage() {
           </div>
           <p>Handmade soaps and self-care goods, made in small batches.</p>
         </div>
+        <SubcategoryFilterPills
+          items={visibleSoapItems}
+          selected={params?.subcategory}
+          basePath="/soap"
+          categories={SUBCATEGORIES_BY_CATEGORY["Bath & Home"]}
+        />
         <ProductGrid
           items={soapItems}
           emptyMessage="Handmade soaps and home goods will appear here when published."

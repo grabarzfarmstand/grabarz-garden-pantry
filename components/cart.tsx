@@ -8,6 +8,7 @@ type Product = {
   name: string;
   priceCents: number;
   stock: number;
+  selectedOptions?: Record<string, string>;
 };
 
 type CartLine = Product & { quantity: number };
@@ -31,6 +32,17 @@ function readCart(): CartLine[] {
   } catch {
     return [];
   }
+}
+
+function cartLineKey(line: Pick<CartLine, "id" | "selectedOptions">) {
+  const options = Object.fromEntries(
+    Object.entries(line.selectedOptions ?? {}).sort(([left], [right]) => left.localeCompare(right)),
+  );
+  return Object.keys(options).length ? `${line.id}::${JSON.stringify(options)}` : line.id;
+}
+
+function quantityForProduct(cart: CartLine[], productId: string) {
+  return cart.reduce((sum, line) => sum + (line.id === productId ? line.quantity : 0), 0);
 }
 
 function money(cents: number) {
@@ -59,14 +71,21 @@ function saveCart(cart: CartLine[]) {
   window.dispatchEvent(new Event("grabarz-cart-change"));
 }
 
-export function AddToCartButton({ product }: { product: Product }) {
+export function AddToCartButton({
+  product,
+  disabled = false,
+}: {
+  product: Product;
+  disabled?: boolean;
+}) {
   const [added, setAdded] = useState(false);
   function addToCart() {
     const cart = readCart();
-    const existing = cart.find((line) => line.id === product.id);
+    const key = cartLineKey(product);
+    const existing = cart.find((line) => cartLineKey(line) === key);
+    if (quantityForProduct(cart, product.id) >= product.stock) return;
 
     if (existing) {
-      if (existing.quantity >= product.stock) return;
       existing.quantity += 1;
     } else {
       if (product.stock < 1) return;
@@ -78,10 +97,10 @@ export function AddToCartButton({ product }: { product: Product }) {
 
   return (
     <button type="button" onClick={() => {
-  addToCart();
-  setAdded(true);
-  window.setTimeout(() => setAdded(false), 3000);
-}} disabled={product.stock < 1}>
+      addToCart();
+      setAdded(true);
+      window.setTimeout(() => setAdded(false), 3000);
+    }} disabled={product.stock < 1 || disabled}>
       {product.stock > 0 ? (added ? "Added!" : "Add to cart") : "Sold Out"}
     </button>
   );
@@ -120,10 +139,13 @@ export function CartButton() {
     0,
   );
 
-  function changeQuantity(id: string, amount: number) {
-    const next = readCart()
+  function changeQuantity(key: string, amount: number) {
+    const currentCart = readCart();
+    const target = currentCart.find((line) => cartLineKey(line) === key);
+    if (amount > 0 && target && quantityForProduct(currentCart, target.id) >= target.stock) return;
+    const next = currentCart
       .map((line) =>
-        line.id === id
+        cartLineKey(line) === key
           ? {
               ...line,
               quantity: Math.min(line.stock, line.quantity + amount),
@@ -135,8 +157,8 @@ export function CartButton() {
     saveCart(next);
   }
 
-  function removeItem(id: string) {
-    saveCart(readCart().filter((line) => line.id !== id));
+  function removeItem(key: string) {
+    saveCart(readCart().filter((line) => cartLineKey(line) !== key));
   }
 
   async function startCheckout() {
@@ -144,10 +166,10 @@ export function CartButton() {
     setCheckoutError("");
     try {
       const requestBody: {
-        items: { id: string; quantity: number }[];
+        items: { id: string; quantity: number; selectedOptions?: Record<string, string> }[];
         deliveryZip?: string;
       } = {
-        items: cart.map(({ id, quantity }) => ({ id, quantity })),
+        items: cart.map(({ id, quantity, selectedOptions }) => ({ id, quantity, selectedOptions })),
       };
       if (/^\d{5}$/.test(deliveryZip)) requestBody.deliveryZip = deliveryZip;
 
@@ -241,31 +263,36 @@ export function CartButton() {
               <>
                 {cart.map((line) => (
                   <div
-                    key={line.id}
+                    key={cartLineKey(line)}
                     style={{
                       borderBottom: "1px solid #ddd6c8",
                       padding: "14px 0",
                     }}
                   >
                     <strong>{line.name}</strong>
+                    {line.selectedOptions && Object.keys(line.selectedOptions).length > 0 && (
+                      <p className="cart-line-choices">
+                        {Object.entries(line.selectedOptions).map(([group, option]) => `${group}: ${option}`).join(" · ")}
+                      </p>
+                    )}
                     <p>{money(line.priceCents)} each</p>
                     <button
                       type="button"
-                      onClick={() => changeQuantity(line.id, -1)}
+                      onClick={() => changeQuantity(cartLineKey(line), -1)}
                     >
                       −
                     </button>{" "}
                     {line.quantity}{" "}
                     <button
                       type="button"
-                      onClick={() => changeQuantity(line.id, 1)}
-                      disabled={line.quantity >= line.stock}
+                      onClick={() => changeQuantity(cartLineKey(line), 1)}
+                      disabled={quantityForProduct(cart, line.id) >= line.stock}
                     >
                       +
                     </button>{" "}
                     <button
                       type="button"
-                      onClick={() => removeItem(line.id)}
+                      onClick={() => removeItem(cartLineKey(line))}
                     >
                       Remove
                     </button>
