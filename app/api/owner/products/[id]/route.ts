@@ -9,7 +9,10 @@ import {
   ProductChoiceFormError,
   readProductChoicesFromForm,
 } from "@/lib/product-choice-upload";
-import { parseProductChoiceGroups } from "@/lib/product-choices";
+import {
+  getStockTrackedChoiceGroup,
+  parseProductChoiceGroups,
+} from "@/lib/product-choices";
 import { CUSTOM_SUBCATEGORY_VALUE, SUBCATEGORIES_BY_CATEGORY } from "@/lib/subcategories";
 
 export const dynamic = "force-dynamic";
@@ -78,7 +81,7 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
   const rawPrice = data.get("price");
   const rawQuantity = data.get("quantity");
   const price = typeof rawPrice === "string" && rawPrice.trim() !== "" ? Number(rawPrice) : Number.NaN;
-  const quantity = typeof rawQuantity === "string" && rawQuantity.trim() !== "" ? Number(rawQuantity) : Number.NaN;
+  const requestedQuantity = typeof rawQuantity === "string" && rawQuantity.trim() !== "" ? Number(rawQuantity) : Number.NaN;
   const priceCents = Math.round(price * 100);
   const validFulfillment =
     productFulfillmentChoices.some((choice) => choice === fulfillment) ||
@@ -96,8 +99,8 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
     !Number.isFinite(price) ||
     price < 0 ||
     !Number.isSafeInteger(priceCents) ||
-    !Number.isSafeInteger(quantity) ||
-    quantity < 0
+    !Number.isSafeInteger(requestedQuantity) ||
+    requestedQuantity < 0
   ) {
     return Response.json({ error: "Enter valid product details, category, subcategory, price, and quantity." }, { status: 400 });
   }
@@ -136,6 +139,10 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
         uploadedKeys.push(key);
       },
     );
+    const stockGroup = getStockTrackedChoiceGroup(updatedChoices.groups);
+    const quantity = stockGroup
+      ? stockGroup.options.reduce((total, option) => total + (option.stockQuantity ?? 0), 0)
+      : requestedQuantity;
     await db.update(products)
       .set({
         name,

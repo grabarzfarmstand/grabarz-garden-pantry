@@ -7,14 +7,18 @@ import {
   type ProductChoiceOption,
 } from "@/lib/product-choices";
 
-type ChoiceOptionField = ProductChoiceOption & { fieldId: string; priceInput: string };
+type ChoiceOptionField = ProductChoiceOption & {
+  fieldId: string;
+  priceInput: string;
+  stockInput: string;
+};
 type ChoiceGroupField = Omit<ProductChoiceGroup, "options"> & {
   fieldId: string;
   options: ChoiceOptionField[];
 };
 
 function createChoiceOption(): ChoiceOptionField {
-  return { fieldId: crypto.randomUUID(), name: "", priceInput: "" };
+  return { fieldId: crypto.randomUUID(), name: "", priceInput: "", stockInput: "" };
 }
 
 function initialGroups(json?: string): ChoiceGroupField[] {
@@ -26,6 +30,7 @@ function initialGroups(json?: string): ChoiceGroupField[] {
       ...option,
       fieldId: crypto.randomUUID(),
       priceInput: option.priceCents === undefined ? "" : (option.priceCents / 100).toFixed(2),
+      stockInput: option.stockQuantity === undefined ? "" : String(option.stockQuantity),
     })),
   }));
 }
@@ -33,12 +38,13 @@ function initialGroups(json?: string): ChoiceGroupField[] {
 function serializeGroups(groups: ChoiceGroupField[]) {
   return groups.map((group) => ({
     name: group.name,
-    options: group.options.map(({ name, imageKey, priceInput }) => ({
+    options: group.options.map(({ name, imageKey, priceInput, stockInput }) => ({
       name,
       ...(imageKey ? { imageKey } : {}),
       ...(priceInput.trim()
         ? { priceCents: Math.round(Number(priceInput) * 100) }
         : {}),
+      ...(stockInput.trim() ? { stockQuantity: Number(stockInput) } : {}),
     })),
   }));
 }
@@ -117,6 +123,21 @@ export function CustomerChoiceFields({ initialJson }: { initialJson?: string }) 
                 />
               </label>
               <label>
+                Stock Qty (optional)
+                <input
+                  type="number"
+                  min="0"
+                  step="1"
+                  inputMode="numeric"
+                  value={option.stockInput}
+                  placeholder="Use product stock"
+                  onChange={(event) => {
+                    const stockInput = event.currentTarget.value;
+                    updateOption(groupIndex, optionIndex, (current) => ({ ...current, stockInput }));
+                  }}
+                />
+              </label>
+              <label>
                 Thumbnail (optional)
                 <input
                   type="file"
@@ -150,7 +171,7 @@ export function CustomerChoiceFields({ initialJson }: { initialJson?: string }) 
         ...current,
         { name: "", fieldId: crypto.randomUUID(), options: [createChoiceOption()] },
       ])}>Add choice group</button>
-      <small>Add a group such as “Size,” “Design” or “Scent.” Blank prices use the product price; only one group per product can set prices.</small>
+      <small>Add a group such as “Size,” “Design” or “Scent.” Blank prices use the product price. Stock Qty must be set on every choice in a single group; blank stock uses product stock.</small>
     </fieldset>
   );
 }

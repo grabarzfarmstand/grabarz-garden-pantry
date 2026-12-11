@@ -73,16 +73,16 @@ export function StorefrontHeader() {
           <details className="nav-category-menu">
             <summary>Pantry <span aria-hidden="true">▾</span></summary>
             <div className="nav-submenu">
-              <a href="/shop?subcategory=Jams%20%26%20Jellies">Jams &amp; Jellies</a>
-              <a href="/shop?subcategory=Baked%20Goods">Baked Goods</a>
+              <a href="/category/pantry/jams-jellies">Jams &amp; Jellies</a>
+              <a href="/category/pantry/baked-goods">Baked Goods</a>
             </div>
           </details>
           <details className="nav-category-menu">
             <summary>Bath &amp; Home <span aria-hidden="true">▾</span></summary>
             <div className="nav-submenu">
-              <a href="/soap?subcategory=Artisan%20Soaps">Artisan Soaps</a>
-              <a href="/soap?subcategory=Shampoo%20%26%20Conditioner%20Bars">Shampoo &amp; Conditioner Bars</a>
-              <a href="/soap?subcategory=Aroma%20Tiles">Aroma Tiles</a>
+              <a href="/category/bath-home/artisan-soaps">Artisan Soaps</a>
+              <a href="/category/bath-home/shampoo-conditioner-bars">Shampoo &amp; Conditioner Bars</a>
+              <a href="/category/bath-home/aroma-tiles">Aroma Tiles</a>
             </div>
           </details>
           <a className="how-link" href="/how-it-works">How it works</a>

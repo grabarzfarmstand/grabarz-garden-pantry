@@ -2,7 +2,10 @@
 
 import { useState } from "react";
 import { AddToCartButton } from "@/components/cart";
-import type { ProductChoiceGroup } from "@/lib/product-choices";
+import {
+  getStockTrackedChoiceGroup,
+  type ProductChoiceGroup,
+} from "@/lib/product-choices";
 
 type ProductCardProduct = {
   id: string;
@@ -16,6 +19,13 @@ type ProductCardProduct = {
   imageKey: string;
 };
 
+type GalleryEntry = {
+  imageKey: string;
+  label: string;
+  groupName?: string;
+  optionName?: string;
+};
+
 function imageUrl(imageKey: string) {
   return `/api/images?key=${encodeURIComponent(imageKey)}`;
 }
@@ -27,30 +37,50 @@ export function ProductCard({
   item: ProductCardProduct;
   choices: ProductChoiceGroup[];
 }) {
-  const [selectedOptions, setSelectedOptions] = useState<Record<string, string>>({});
-  const [previewImageKey, setPreviewImageKey] = useState(item.imageKey);
-  const hasAllChoices = choices.every((group) => selectedOptions[group.name]);
   const pricedGroup = choices.find((group) =>
     group.options.some((option) => option.priceCents !== undefined),
   );
+  const [selectedOptions, setSelectedOptions] = useState<Record<string, string>>({});
+  const [previewImageKey, setPreviewImageKey] = useState(item.imageKey);
+  const [lightboxOpen, setLightboxOpen] = useState(false);
+  const stockGroup = getStockTrackedChoiceGroup(choices);
+  const hasAllChoices = choices.every((group) => selectedOptions[group.name]);
   const selectedPricedOption = pricedGroup?.options.find(
     (option) => option.name === selectedOptions[pricedGroup.name],
   );
+  const availablePricedOptions = pricedGroup?.options.filter(
+    (option) => option.stockQuantity !== 0,
+  );
   const lowestChoicePrice = pricedGroup
-    ? Math.min(...pricedGroup.options.map((option) => option.priceCents ?? item.priceCents))
+    ? Math.min(...(availablePricedOptions?.length ? availablePricedOptions : pricedGroup.options)
+      .map((option) => option.priceCents ?? item.priceCents))
     : undefined;
   const displayedPrice = selectedPricedOption
     ? selectedPricedOption.priceCents ?? item.priceCents
     : lowestChoicePrice ?? item.priceCents;
   const showFromPrice = Boolean(pricedGroup && !selectedPricedOption);
+  const selectedStockOption = stockGroup?.options.find(
+    (option) => option.name === selectedOptions[stockGroup.name],
+  );
+  const selectedStock = selectedStockOption?.stockQuantity;
+  const gallery: GalleryEntry[] = [
+    { imageKey: item.imageKey, label: item.name },
+    ...choices.flatMap((group) =>
+      group.options.flatMap((option) =>
+        option.imageKey
+          ? [{ imageKey: option.imageKey, label: option.name, groupName: group.name, optionName: option.name }]
+          : [],
+      ),
+    ),
+  ].filter((entry, index, entries) =>
+    entries.findIndex((candidate) => candidate.imageKey === entry.imageKey) === index,
+  );
 
   function updatePreview(options: Record<string, string>) {
-    const selectedThumbnail = choices.flatMap((group) =>
-      group.options.filter((option) =>
-        option.name === options[group.name] && option.imageKey,
-      ),
-    )[0];
-    setPreviewImageKey(selectedThumbnail?.imageKey ?? item.imageKey);
+    const selectedImage = choices.flatMap((group) =>
+      group.options.filter((option) => option.name === options[group.name] && option.imageKey),
+    )[0]?.imageKey;
+    setPreviewImageKey(selectedImage ?? item.imageKey);
   }
 
   function choose(groupName: string, optionName: string) {
@@ -58,6 +88,26 @@ export function ProductCard({
     setSelectedOptions(nextOptions);
     updatePreview(nextOptions);
   }
+
+  function showGalleryImage(index: number) {
+    const entry = gallery[(index + gallery.length) % gallery.length];
+    setPreviewImageKey(entry.imageKey);
+    if (entry.groupName && entry.optionName) {
+      setSelectedOptions((current) => ({ ...current, [entry.groupName!]: entry.optionName! }));
+    } else if (entry.imageKey === item.imageKey) {
+      setSelectedOptions((current) => {
+        const next = { ...current };
+        for (const group of choices) {
+          if (group.options.some((option) => option.name === next[group.name] && option.imageKey)) {
+            delete next[group.name];
+          }
+        }
+        return next;
+      });
+    }
+  }
+
+  const galleryIndex = Math.max(0, gallery.findIndex((entry) => entry.imageKey === previewImageKey));
 
   function clearChoice(groupName: string) {
     const nextOptions = { ...selectedOptions };
@@ -68,7 +118,82 @@ export function ProductCard({
 
   return (
     <article className="product">
-      <img className="product-preview" src={imageUrl(previewImageKey)} alt={item.name} />
+      <div className="product-gallery">
+        <button
+          className="product-preview-button"
+          type="button"
+          onClick={() => setLightboxOpen(true)}
+          aria-label={`Enlarge photo of ${item.name}`}
+        >
+          <img className="product-preview" src={imageUrl(previewImageKey)} alt={item.name} />
+        </button>
+        {gallery.length > 1 && (
+          <>
+            <button
+              className="gallery-arrow gallery-previous"
+              type="button"
+              aria-label="Previous product photo"
+              onClick={() => showGalleryImage(galleryIndex - 1)}
+            >‹</button>
+            <button
+              className="gallery-arrow gallery-next"
+              type="button"
+              aria-label="Next product photo"
+              onClick={() => showGalleryImage(galleryIndex + 1)}
+            >›</button>
+            <div className="gallery-thumbnails" aria-label="Product photos">
+              {gallery.map((entry, index) => (
+                <button
+                  type="button"
+                  key={entry.imageKey}
+                  className={index === galleryIndex ? "active" : ""}
+                  aria-label={`Show ${entry.label}`}
+                  aria-pressed={index === galleryIndex}
+                  onClick={() => showGalleryImage(index)}
+                >
+                  <img src={imageUrl(entry.imageKey)} alt="" />
+                </button>
+              ))}
+            </div>
+          </>
+        )}
+      </div>
+      {lightboxOpen && (
+        <div
+          className="product-lightbox"
+          role="dialog"
+          aria-modal="true"
+          aria-label={`${item.name} photo gallery`}
+          onClick={() => setLightboxOpen(false)}
+        >
+          <button type="button" className="lightbox-close" onClick={() => setLightboxOpen(false)} aria-label="Close photo">
+            ×
+          </button>
+          {gallery.length > 1 && (
+            <button
+              className="gallery-arrow lightbox-previous"
+              type="button"
+              aria-label="Previous product photo"
+              onClick={(event) => {
+                event.stopPropagation();
+                showGalleryImage(galleryIndex - 1);
+              }}
+            >‹</button>
+          )}
+          <img src={imageUrl(previewImageKey)} alt={item.name} onClick={(event) => event.stopPropagation()} />
+          {gallery.length > 1 && (
+            <button
+              className="gallery-arrow lightbox-next"
+              type="button"
+              aria-label="Next product photo"
+              onClick={(event) => {
+                event.stopPropagation();
+                showGalleryImage(galleryIndex + 1);
+              }}
+            >›</button>
+          )}
+        </div>
+      )}
       <div className="product-body">
         <div className="product-badges">
           <span className="pill">{item.category}</span>
@@ -96,10 +221,11 @@ export function ProductCard({
                       type="button"
                       key={option.name}
                       aria-pressed={selectedOptions[group.name] === option.name}
+                      disabled={option.stockQuantity === 0}
                       onClick={() => choose(group.name, option.name)}
                     >
                       <img src={imageUrl(option.imageKey!)} alt="" />
-                      <span>{option.name}</span>
+                      <span>{option.name}{option.stockQuantity === 0 ? " — Sold Out" : ""}</span>
                     </button>
                   ))}
                 </div>
@@ -117,7 +243,11 @@ export function ProductCard({
                     }}
                   >
                     <option value="">Choose {group.name.toLowerCase()}</option>
-                    {textOptions.map((option) => <option key={option.name}>{option.name}</option>)}
+                    {textOptions.map((option) => (
+                      <option key={option.name} value={option.name} disabled={option.stockQuantity === 0}>
+                        {option.name}{option.stockQuantity === 0 ? " — Sold Out" : ""}
+                      </option>
+                    ))}
                   </select>
                 </label>
               )}
@@ -132,7 +262,13 @@ export function ProductCard({
               currency: "USD",
             }).format(displayedPrice / 100)}
           </strong>
-          <span>{item.quantity > 0 ? `${item.quantity} available` : "Sold out"}</span>
+          <span>
+            {item.quantity > 0
+              ? selectedStock !== undefined
+                ? `${selectedStock} available for this choice`
+                : `${item.quantity} available`
+              : "Sold out"}
+          </span>
         </div>
         <div className="fulfillment">{item.fulfillment}</div>
         <AddToCartButton
@@ -142,8 +278,9 @@ export function ProductCard({
             priceCents: displayedPrice,
             stock: item.quantity,
             selectedOptions,
+            ...(selectedStock === undefined ? {} : { choiceStock: selectedStock }),
           }}
-          disabled={!hasAllChoices}
+          disabled={!hasAllChoices || selectedStock === 0}
         />
         {choices.length > 0 && !hasAllChoices && (
           <p className="choice-required-note" role="status">Choose an option from each group to add this item.</p>

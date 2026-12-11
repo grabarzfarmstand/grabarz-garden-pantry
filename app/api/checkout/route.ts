@@ -5,7 +5,10 @@ import { getDb } from "@/db";
 import { getCheckoutFulfillmentOptions } from "@/lib/fulfillment";
 import { getStripeConfig } from "@/lib/stripe-config";
 import { getCategoryVisibility, isCategoryVisible } from "@/lib/category-visibility";
-import { parseProductChoiceGroups } from "@/lib/product-choices";
+import {
+  getStockTrackedChoiceGroup,
+  parseProductChoiceGroups,
+} from "@/lib/product-choices";
 
 export const dynamic = "force-dynamic";
 
@@ -136,6 +139,7 @@ export async function POST(request: Request) {
       category: string;
       fulfillment: string;
       selectedOptions: string;
+      selectedChoices: Record<string, string>;
     }[] = [];
     let amountCents = 0;
     for (const [id, quantity] of quantities) {
@@ -172,6 +176,21 @@ export async function POST(request: Request) {
       ) {
         return Response.json({ error: `Choose each available option for ${product.name}.` }, { status: 400 });
       }
+      const stockGroup = getStockTrackedChoiceGroup(choiceGroups);
+      const selectedStockOption = stockGroup?.options.find(
+        (option) => option.name === selectedOptions[stockGroup.name],
+      );
+      if (
+        stockGroup &&
+        (!selectedStockOption ||
+          selectedStockOption.stockQuantity === undefined ||
+          selectedStockOption.stockQuantity < quantity)
+      ) {
+        return Response.json(
+          { error: `The selected ${stockGroup.name.toLowerCase()} for ${product.name} no longer has enough stock.` },
+          { status: 409 },
+        );
+      }
       const selectedOptionsText = choiceGroups
         .map((group) => `${group.name}: ${selectedOptions[group.name]}`)
         .join("; ");
@@ -203,6 +222,7 @@ export async function POST(request: Request) {
         category: product.category,
         fulfillment: product.fulfillment,
         selectedOptions: selectedOptionsText,
+        selectedChoices: selectedOptions,
       });
     }
 

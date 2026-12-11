@@ -69,6 +69,9 @@ export async function readProductChoicesFromForm(
       const photo = data.get(`choicePhoto_${groupIndex}_${optionIndex}`);
       if (!optionName) {
         if (photo instanceof File && photo.size > 0) invalid("Name each choice that has a thumbnail.");
+        if ("stockQuantity" in rawOption && rawOption.stockQuantity !== undefined) {
+          invalid("Name each choice that has a stock quantity.");
+        }
         continue;
       }
       if (optionName.length > 100) invalid("Choice names must be 100 characters or fewer.");
@@ -98,6 +101,18 @@ export async function readProductChoicesFromForm(
         priceCents = rawOption.priceCents;
       }
 
+      let stockQuantity: number | undefined;
+      if ("stockQuantity" in rawOption && rawOption.stockQuantity !== undefined) {
+        if (
+          typeof rawOption.stockQuantity !== "number" ||
+          !Number.isSafeInteger(rawOption.stockQuantity) ||
+          rawOption.stockQuantity < 0
+        ) {
+          invalid("Choice stock quantities must be whole numbers of 0 or more.");
+        }
+        stockQuantity = rawOption.stockQuantity;
+      }
+
       if (photo instanceof File && photo.size > 0) {
         if (!CHOICE_IMAGE_TYPES[photo.type]) {
           invalid("Choice thumbnails must be JPG, PNG or WebP images.");
@@ -113,6 +128,7 @@ export async function readProductChoicesFromForm(
         name: optionName,
         ...(imageKey ? { imageKey } : {}),
         ...(priceCents === undefined ? {} : { priceCents }),
+        ...(stockQuantity === undefined ? {} : { stockQuantity }),
       });
     }
 
@@ -125,6 +141,22 @@ export async function readProductChoicesFromForm(
 
   if (groups.filter((group) => group.options.some((option) => option.priceCents !== undefined)).length > 1) {
     invalid("Only one choice group per product can set prices. Leave prices blank in the other groups.");
+  }
+  const stockGroups = groups.filter((group) =>
+    group.options.some((option) => option.stockQuantity !== undefined),
+  );
+  if (
+    stockGroups.length > 1 ||
+    stockGroups.some((group) => group.options.some((option) => option.stockQuantity === undefined))
+  ) {
+    invalid("Set Stock Qty for every choice in one group only. Leave other groups blank.");
+  }
+  if (
+    stockGroups.some((group) =>
+      !Number.isSafeInteger(group.options.reduce((total, option) => total + (option.stockQuantity ?? 0), 0)),
+    )
+  ) {
+    invalid("The total choice stock must be a whole number within the supported range.");
   }
 
   const normalizedJson = JSON.stringify(groups);

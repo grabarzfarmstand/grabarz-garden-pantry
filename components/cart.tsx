@@ -9,6 +9,7 @@ type Product = {
   priceCents: number;
   stock: number;
   selectedOptions?: Record<string, string>;
+  choiceStock?: number;
 };
 
 type CartLine = Product & { quantity: number };
@@ -79,29 +80,59 @@ export function AddToCartButton({
   disabled?: boolean;
 }) {
   const [added, setAdded] = useState(false);
+  const [cartCounts, setCartCounts] = useState({ product: 0, choice: 0 });
+  const choiceKey = cartLineKey(product);
+
+  useEffect(() => {
+    const updateCounts = () => {
+      const cart = readCart();
+      setCartCounts({
+        product: quantityForProduct(cart, product.id),
+        choice: cart
+          .filter((line) => cartLineKey(line) === choiceKey)
+          .reduce((sum, line) => sum + line.quantity, 0),
+      });
+    };
+    updateCounts();
+    window.addEventListener("grabarz-cart-change", updateCounts);
+    return () => window.removeEventListener("grabarz-cart-change", updateCounts);
+  }, [choiceKey, product.id]);
+
+  const soldOut =
+    product.stock < 1 ||
+    product.choiceStock === 0 ||
+    cartCounts.product >= product.stock ||
+    (product.choiceStock !== undefined && cartCounts.choice >= product.choiceStock);
+
   function addToCart() {
     const cart = readCart();
-    const key = cartLineKey(product);
-    const existing = cart.find((line) => cartLineKey(line) === key);
-    if (quantityForProduct(cart, product.id) >= product.stock) return;
+    const existing = cart.find((line) => cartLineKey(line) === choiceKey);
+    const sameChoiceQuantity = cart
+      .filter((line) => cartLineKey(line) === choiceKey)
+      .reduce((sum, line) => sum + line.quantity, 0);
+    if (
+      quantityForProduct(cart, product.id) >= product.stock ||
+      (product.choiceStock !== undefined && sameChoiceQuantity >= product.choiceStock)
+    ) return false;
 
     if (existing) {
       existing.quantity += 1;
     } else {
-      if (product.stock < 1) return;
+      if (product.stock < 1 || product.choiceStock === 0) return false;
       cart.push({ ...product, quantity: 1 });
     }
 
     saveCart(cart);
+    return true;
   }
 
   return (
     <button type="button" onClick={() => {
-      addToCart();
+      if (!addToCart()) return;
       setAdded(true);
       window.setTimeout(() => setAdded(false), 3000);
-    }} disabled={product.stock < 1 || disabled}>
-      {product.stock > 0 ? (added ? "Added!" : "Add to cart") : "Sold Out"}
+    }} disabled={soldOut || disabled}>
+      {soldOut ? "Sold Out" : added ? "Added!" : "Add to cart"}
     </button>
   );
 }
@@ -142,13 +173,27 @@ export function CartButton() {
   function changeQuantity(key: string, amount: number) {
     const currentCart = readCart();
     const target = currentCart.find((line) => cartLineKey(line) === key);
-    if (amount > 0 && target && quantityForProduct(currentCart, target.id) >= target.stock) return;
+    const sameChoiceQuantity = target
+      ? currentCart
+        .filter((line) => cartLineKey(line) === key)
+        .reduce((sum, line) => sum + line.quantity, 0)
+      : 0;
+    if (
+      amount > 0 &&
+      target &&
+      (quantityForProduct(currentCart, target.id) >= target.stock ||
+        (target.choiceStock !== undefined && sameChoiceQuantity >= target.choiceStock))
+    ) return;
     const next = currentCart
       .map((line) =>
         cartLineKey(line) === key
           ? {
               ...line,
-              quantity: Math.min(line.stock, line.quantity + amount),
+              quantity: Math.min(
+                line.stock,
+                line.choiceStock ?? line.stock,
+                line.quantity + amount,
+              ),
             }
           : line,
       )
@@ -286,7 +331,10 @@ export function CartButton() {
                     <button
                       type="button"
                       onClick={() => changeQuantity(cartLineKey(line), 1)}
-                      disabled={quantityForProduct(cart, line.id) >= line.stock}
+                      disabled={
+                        quantityForProduct(cart, line.id) >= line.stock ||
+                        (line.choiceStock !== undefined && line.quantity >= line.choiceStock)
+                      }
                     >
                       +
                     </button>{" "}

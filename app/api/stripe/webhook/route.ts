@@ -1,9 +1,13 @@
-import { eq } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import { env } from "cloudflare:workers";
-import { checkoutOrders, orders } from "@/db/schema";
+import { checkoutOrders, orders, products } from "@/db/schema";
 import { getDb } from "@/db";
 import { getCheckoutFulfillmentOptions } from "@/lib/fulfillment";
 import { getDeliveryTierForZip } from "@/lib/delivery-zips";
+import {
+  getStockTrackedChoiceGroup,
+  parseProductChoiceGroups,
+} from "@/lib/product-choices";
 
 export const dynamic = "force-dynamic";
 
@@ -15,6 +19,7 @@ type CheckoutItem = {
   category?: string;
   fulfillment?: string;
   selectedOptions?: string;
+  selectedChoices?: Record<string, string>;
 };
 type StripeEvent = {
   id: string;
@@ -138,7 +143,34 @@ function parseItems(itemsJson: string): CheckoutItem[] | null {
         "selectedOptions" in item && typeof item.selectedOptions === "string"
           ? item.selectedOptions
           : undefined;
-      items.push({ id: item.id, quantity: item.quantity, category, fulfillment, selectedOptions });
+      let selectedChoices: Record<string, string> | undefined;
+      if ("selectedChoices" in item) {
+        if (
+          !item.selectedChoices ||
+          typeof item.selectedChoices !== "object" ||
+          Array.isArray(item.selectedChoices) ||
+          Object.keys(item.selectedChoices).length > 8
+        ) return null;
+        selectedChoices = {};
+        for (const [group, option] of Object.entries(item.selectedChoices)) {
+          if (
+            !group.trim() ||
+            group.length > 80 ||
+            typeof option !== "string" ||
+            !option.trim() ||
+            option.length > 100
+          ) return null;
+          selectedChoices[group] = option;
+        }
+      }
+      items.push({
+        id: item.id,
+        quantity: item.quantity,
+        category,
+        fulfillment,
+        selectedOptions,
+        selectedChoices,
+      });
     }
     const lineKeys = items.map((item) => `${item.id}\u0000${item.selectedOptions ?? ""}`);
     if (new Set(lineKeys).size !== items.length) return null;
@@ -210,11 +242,98 @@ async function applyPaidCheckout(event: StripeEvent, session: CheckoutSession) {
     console.error("Stored Checkout order has invalid item data.", orderId);
     return Response.json({ error: "Order item data is invalid." }, { status: 500 });
   }
-  const inventoryQuantities = new Map<string, number>();
-  for (const item of items) {
-    inventoryQuantities.set(item.id, (inventoryQuantities.get(item.id) ?? 0) + item.quantity);
+  const inventoryProductIds = [...new Set(items.map((item) => item.id))];
+  const inventoryProducts = await db
+    .select({ id: products.id, choicesJson: products.choicesJson })
+    .from(products)
+    .where(inArray(products.id, inventoryProductIds));
+  const productChoicesById = new Map(inventoryProducts.map((product) => [product.id, product.choicesJson]));
+  if (productChoicesById.size !== inventoryProductIds.length) {
+    console.error("Paid Checkout order references a missing product.", orderId);
+    return Response.json({ error: "Order inventory is no longer available." }, { status: 409 });
   }
-  const inventoryItems = [...inventoryQuantities].map(([id, quantity]) => ({ id, quantity }));
+
+  type StockAdjustment = {
+    path: string;
+    groupPath: string;
+    groupName: string;
+    optionNamePath: string;
+    optionName: string;
+    quantity: number;
+  };
+  type InventoryItem = { id: string; quantity: number; stockAdjustments: StockAdjustment[] };
+  const inventoryById = new Map<string, InventoryItem>();
+  for (const item of items) {
+    const inventoryItem = inventoryById.get(item.id) ?? {
+      id: item.id,
+      quantity: 0,
+      stockAdjustments: [],
+    };
+    inventoryItem.quantity += item.quantity;
+    const choicesJson = productChoicesById.get(item.id);
+    const choiceGroups = choicesJson === undefined ? null : parseProductChoiceGroups(choicesJson);
+    if (!choiceGroups) {
+      console.error("Product has invalid customer choice data during inventory update.", item.id);
+      return Response.json({ error: "Order inventory data is invalid." }, { status: 500 });
+    }
+    const stockGroup = getStockTrackedChoiceGroup(choiceGroups);
+    if (stockGroup) {
+      const selectedChoices = item.selectedChoices;
+      const selectedOptionName = selectedChoices?.[stockGroup.name];
+      const optionIndex = stockGroup.options.findIndex((option) => option.name === selectedOptionName);
+      let rawGroups: unknown;
+      try {
+        rawGroups = JSON.parse(choicesJson!);
+      } catch {
+        rawGroups = null;
+      }
+      if (
+        optionIndex < 0 ||
+        !selectedChoices ||
+        Object.keys(selectedChoices).length !== choiceGroups.length ||
+        choiceGroups.some((group) =>
+          !group.options.some((option) => option.name === selectedChoices[group.name]),
+        ) ||
+        !Array.isArray(rawGroups)
+      ) {
+        console.error("Paid Checkout order is missing a valid selected stock choice.", {
+          orderId,
+          productId: item.id,
+        });
+        return Response.json({ error: "Order choice data is invalid." }, { status: 500 });
+      }
+      const rawGroupIndex = rawGroups.findIndex(
+        (group) => group && typeof group === "object" && "name" in group && group.name === stockGroup.name,
+      );
+      const rawGroup = rawGroupIndex >= 0 ? rawGroups[rawGroupIndex] : undefined;
+      const rawOptions =
+        rawGroup && typeof rawGroup === "object" && "options" in rawGroup
+          ? rawGroup.options
+          : undefined;
+      const rawOptionIndex = Array.isArray(rawOptions)
+        ? rawOptions.findIndex(
+          (option) => option && typeof option === "object" && "name" in option && option.name === selectedOptionName,
+        )
+        : -1;
+      if (rawGroupIndex < 0 || rawOptionIndex < 0) {
+        console.error("Could not locate selected stock choice in the stored product.", item.id);
+        return Response.json({ error: "Order choice data is invalid." }, { status: 500 });
+      }
+      const path = `$[${rawGroupIndex}].options[${rawOptionIndex}].stockQuantity`;
+      const existingAdjustment = inventoryItem.stockAdjustments.find((adjustment) => adjustment.path === path);
+      if (existingAdjustment) existingAdjustment.quantity += item.quantity;
+      else inventoryItem.stockAdjustments.push({
+        path,
+        groupPath: `$[${rawGroupIndex}].name`,
+        groupName: stockGroup.name,
+        optionNamePath: `$[${rawGroupIndex}].options[${rawOptionIndex}].name`,
+        optionName: stockGroup.options[optionIndex].name,
+        quantity: item.quantity,
+      });
+    }
+    inventoryById.set(item.id, inventoryItem);
+  }
+  const inventoryItems = [...inventoryById.values()];
 
   let fulfillmentOption = "Legacy fulfillment";
   let shippingCents = 0;
@@ -303,10 +422,21 @@ async function applyPaidCheckout(event: StripeEvent, session: CheckoutSession) {
 
   const caseClauses = inventoryItems.map(() => "WHEN ? THEN ?").join(" ");
   const idPlaceholders = inventoryItems.map(() => "?").join(", ");
-  const stockChecks = inventoryItems.map(() => "(id = ? AND quantity >= ?)").join(" OR ");
+  const stockChecks = inventoryItems.map((item) =>
+    `(id = ? AND quantity >= ?${item.stockAdjustments.map(() => " AND json_extract(choices_json, ?) = ? AND json_extract(choices_json, ?) = ? AND json_extract(choices_json, ?) >= ?").join("")})`,
+  ).join(" OR ");
+  const choiceCaseClauses = inventoryItems.map((item) =>
+    `WHEN ? THEN ${
+      item.stockAdjustments.length
+        ? `json_set(choices_json, ${item.stockAdjustments.map(() => "?, json_extract(choices_json, ?) - ?").join(", ")})`
+        : "choices_json"
+    }`,
+  ).join(" ");
   const updateInventory = env.DB.prepare(
     `UPDATE products
-     SET quantity = quantity - CASE id ${caseClauses} ELSE 0 END, updated_at = ?
+     SET quantity = quantity - CASE id ${caseClauses} ELSE 0 END,
+         choices_json = CASE id ${choiceCaseClauses} ELSE choices_json END,
+         updated_at = ?
      WHERE id IN (${idPlaceholders})
        AND (SELECT COUNT(*) FROM products WHERE ${stockChecks}) = ?
        AND EXISTS (
@@ -316,9 +446,28 @@ async function applyPaidCheckout(event: StripeEvent, session: CheckoutSession) {
        )`,
   ).bind(
     ...inventoryItems.flatMap((item) => [item.id, item.quantity]),
+    ...inventoryItems.flatMap((item) => [
+      item.id,
+      ...item.stockAdjustments.flatMap((adjustment) => [
+        adjustment.path,
+        adjustment.path,
+        adjustment.quantity,
+      ]),
+    ]),
     Date.now(),
     ...inventoryItems.map((item) => item.id),
-    ...inventoryItems.flatMap((item) => [item.id, item.quantity]),
+    ...inventoryItems.flatMap((item) => [
+      item.id,
+      item.quantity,
+      ...item.stockAdjustments.flatMap((adjustment) => [
+        adjustment.groupPath,
+        adjustment.groupName,
+        adjustment.optionNamePath,
+        adjustment.optionName,
+        adjustment.path,
+        adjustment.quantity,
+      ]),
+    ]),
     inventoryItems.length,
     orderId,
     session.id,

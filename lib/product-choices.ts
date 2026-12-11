@@ -2,6 +2,7 @@ export type ProductChoiceOption = {
   name: string;
   imageKey?: string;
   priceCents?: number;
+  stockQuantity?: number;
 };
 
 export type ProductChoiceGroup = {
@@ -21,6 +22,7 @@ export function parseProductChoiceGroups(json: string): ProductChoiceGroup[] | n
   const groups: ProductChoiceGroup[] = [];
   const groupNames = new Set<string>();
   let pricedGroupFound = false;
+  let stockGroupFound = false;
   for (const rawGroup of parsed) {
     if (
       !rawGroup ||
@@ -74,10 +76,22 @@ export function parseProductChoiceGroups(json: string): ProductChoiceGroup[] | n
         }
         priceCents = rawOption.priceCents;
       }
+      let stockQuantity: number | undefined;
+      if ("stockQuantity" in rawOption && rawOption.stockQuantity !== undefined) {
+        if (
+          typeof rawOption.stockQuantity !== "number" ||
+          !Number.isSafeInteger(rawOption.stockQuantity) ||
+          rawOption.stockQuantity < 0
+        ) {
+          return null;
+        }
+        stockQuantity = rawOption.stockQuantity;
+      }
       options.push({
         name: optionName,
         ...(imageKey ? { imageKey } : {}),
         ...(priceCents === undefined ? {} : { priceCents }),
+        ...(stockQuantity === undefined ? {} : { stockQuantity }),
       });
     }
 
@@ -87,8 +101,26 @@ export function parseProductChoiceGroups(json: string): ProductChoiceGroup[] | n
       if (pricedGroupFound) return null;
       pricedGroupFound = true;
     }
+    if (options.some((option) => option.stockQuantity !== undefined)) {
+      if (
+        stockGroupFound ||
+        options.some((option) => option.stockQuantity === undefined)
+      ) {
+        return null;
+      }
+      if (!Number.isSafeInteger(options.reduce((total, option) => total + (option.stockQuantity ?? 0), 0))) {
+        return null;
+      }
+      stockGroupFound = true;
+    }
     groupNames.add(normalizedGroupName);
     groups.push({ name, options });
   }
   return groups;
+}
+
+export function getStockTrackedChoiceGroup(groups: ProductChoiceGroup[]) {
+  return groups.find((group) =>
+    group.options.some((option) => option.stockQuantity !== undefined),
+  );
 }

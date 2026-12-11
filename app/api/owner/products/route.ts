@@ -8,6 +8,7 @@ import {
   ProductChoiceFormError,
   readProductChoicesFromForm,
 } from "@/lib/product-choice-upload";
+import { getStockTrackedChoiceGroup } from "@/lib/product-choices";
 
 export const dynamic = "force-dynamic";
 
@@ -58,7 +59,7 @@ export async function POST(request: Request) {
   const rawQuantity = data.get("quantity");
   const price = typeof rawPrice === "string" && rawPrice.trim() !== "" ? Number(rawPrice) : Number.NaN;
   const priceCents = Math.round(price * 100);
-  const quantity = typeof rawQuantity === "string" && rawQuantity.trim() !== "" ? Number(rawQuantity) : Number.NaN;
+  const requestedQuantity = typeof rawQuantity === "string" && rawQuantity.trim() !== "" ? Number(rawQuantity) : Number.NaN;
   if (
     !name ||
     !description ||
@@ -67,8 +68,8 @@ export async function POST(request: Request) {
     !productFulfillmentChoices.includes(fulfillment) ||
     !Number.isSafeInteger(priceCents) ||
     priceCents < 0 ||
-    !Number.isSafeInteger(quantity) ||
-    quantity < 0
+    !Number.isSafeInteger(requestedQuantity) ||
+    requestedQuantity < 0
   ) {
     return Response.json({ error: "Please complete every field with a valid value." }, { status: 400 });
   }
@@ -87,6 +88,10 @@ export async function POST(request: Request) {
       });
       uploadedKeys.push(key);
     });
+    const stockGroup = getStockTrackedChoiceGroup(choices.groups);
+    const quantity = stockGroup
+      ? stockGroup.options.reduce((total, option) => total + (option.stockQuantity ?? 0), 0)
+      : requestedQuantity;
 
     const now = Date.now();
     const product = {
